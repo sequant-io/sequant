@@ -30,7 +30,11 @@ jobs:
   # REQUIRED_CHECK_CONTEXT in scripts/ruleset-main.sh and re-applying the
   # ruleset by hand.
   test:
-    runs-on: ubuntu-latest
+    # Pinned, not ubuntu-latest: on ubuntu-26.04 the codex conformance commit
+    # item runs and fails (`git add` exits 128 in the codex sandbox, #1700). On
+    # 24.04 that item skips, as it did before the image moved. This is a
+    # stopgap that restores the skip; un-pin when #1700 is fixed.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
