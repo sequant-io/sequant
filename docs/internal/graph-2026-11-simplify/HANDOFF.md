@@ -30,13 +30,14 @@ sequant 3.0.0 was published to npm under `next` on 2026-11-18 and promoted to `l
 - #1682: CLI wrappers.
 - #1689: the summary's "N unmet" counts gap bullets.
 - #1692: the AC record is never refreshed.
-- #1700: codex sandbox `git add` exits 128 on macOS 27.2.1. Local only; CI is green.
+- #1700: codex sandbox `git add` exits 128, on macOS 27.2.1 locally and in CI on `ubuntu-26.04`. CI's `test` job is pinned to `ubuntu-24.04` (PR #1711, `943d44381`), where that conformance item skips. The pin restores the skip and repairs nothing.
 - #1662: `/assess`'s skill line (OQ-7: skill items run as their own PRs).
 
 ## Next
 
 1. **Owner:** approve E8 (#1653), and confirm or correct the 50 labels (#1654). Then close tracker #1645.
-2. **Owner:** merge admarble/matcha-maps#1261 (the hook-channel fix for that repo), then re-run `doctor` there.
+2. #1700: repair the codex sandbox failure, then un-pin the `test` job in `.github/workflows/ci.yml`. Whether a codex phase on 3.0.0 can commit in a worktree is unknown until a live codex run.
+3. Take `main` into the two feature-branch checkouts that still fail `doctor` on Hook channels.
 
 ## Soak (2026-11-18 to 2026-11-24)
 
@@ -44,7 +45,7 @@ The Step 9b checklist ran against the published 3.0.0 in the owner's 17 repos.
 
 - **Canary:** a pack of `63d74cb02` has npm's shasum, and the `canary` job was green on that commit. The canary test packs the checkout and can't target the registry, so the equal shasum is the link.
 - **`sync --dry-run`:** only known decisions.
-- **`doctor`:** failed in 13 repos, all on Hook channels (#1603). The user-level `sequant@sequant` plugin and the repo's own hooks were both registered, so every hook ran twice. The fix, per repo: remove the repo's sequant hooks and their registrations in `.claude/settings.json`, and set `"hooks": "plugin"` in `.sequant-manifest.json`. After it, `doctor` exits 0 in 14 of 17. The other 3 fail only Hook channels: matcha-maps (PR open), and two checkouts on feature branches that don't have the fix from `main` yet.
+- **`doctor`:** failed in 13 repos, all on Hook channels (#1603). The user-level `sequant@sequant` plugin and the repo's own hooks were both registered, so every hook ran twice. The fix, per repo: remove the repo's sequant hooks and their registrations in `.claude/settings.json`, and set `"hooks": "plugin"` in `.sequant-manifest.json`. After it, `doctor` exits 0 in 14 of 17. The other 3 failed only Hook channels: matcha-maps, and two checkouts on feature branches that don't have the fix from `main` yet. matcha-maps is done since: admarble/matcha-maps#1261 merged on 2026-11-30 (`e325f7c5`), and `doctor` from the published 3.0.0 exits 0 there. The two feature-branch checkouts were not re-run.
 - **Promotion:** the owner ran `npm dist-tag add sequant@3.0.0 latest` on 2026-11-24. Checked after: `npm view sequant@latest version` and `npx -y sequant@latest --version` both return `3.0.0`.
 
 ## Rules that mattered
