@@ -58,7 +58,8 @@
  */
 
 import { spawn, execFileSync } from "child_process";
-import { isAbsolute, resolve as resolvePath } from "path";
+import { realpathSync } from "fs";
+import { isAbsolute, join, resolve as resolvePath } from "path";
 import { RingBuffer } from "../ring-buffer.js";
 import {
   DRIVER_SIGKILL_GRACE_MS,
@@ -484,33 +485,66 @@ export function evaluateCodexRun(
  * @internal Exported for testing.
  */
 /**
- * Absolute path to the git directory that owns `cwd`'s index, or null when
- * `cwd` is not a git repository (or git is unavailable).
+ * Absolute paths under the git dir that a `git add` + `git commit` in `cwd`
+ * writes, for the sandbox's `writable_roots`. Empty when `cwd` is not a git
+ * repository (or git is unavailable).
  *
- * `--git-common-dir` rather than `--git-dir`: in a worktree the index lives
- * under the *main* repo's `.git/worktrees/<name>/`, and that whole tree is
- * what the sandbox must be able to write. It resolves to the ordinary `.git`
- * for a normal checkout, so one command covers both.
+ * #1700: from codex-cli 0.162.1 the sandbox keeps `.git` read-only inside any
+ * writable root, including when `.git` itself is the root, but honours roots
+ * *below* `.git`. So the driver names the subpaths a commit writes rather than
+ * the git dir. Measured on 0.162.1 with a linked worktree: the per-worktree
+ * git dir (`<common>/worktrees/<name>`, which holds the index and HEAD) plus
+ * the common `objects`, `refs` and `logs` let `git add` and `git commit` both
+ * succeed; dropping `refs` fails the commit on `refs/heads/<branch>.lock`, and
+ * dropping `objects` fails `git add` in the object store. `hooks` and `config`
+ * are deliberately absent: writing either lets code run outside the sandbox
+ * on the next unsandboxed git call.
+ *
+ * A plain checkout (git dir == common dir) keeps the whole-`.git` grant of
+ * #1076. The files a commit writes there (`index`, `HEAD`, `COMMIT_EDITMSG`)
+ * sit at the root of `.git`, which no set of subdirectories covers, and
+ * phases run in linked worktrees. Under 0.162.1 such a checkout cannot
+ * commit, as before this change.
  *
  * Never throws — a driver that cannot answer this still runs the phase, it
  * just leaves the sandbox as codex configured it.
  *
  * @internal Exported for testing.
  */
-export function resolveGitCommonDir(cwd: string): string | null {
+export function resolveGitWritableRoots(cwd: string): string[] {
   try {
-    const out = execFileSync("git", ["rev-parse", "--git-common-dir"], {
-      cwd,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    if (!out) return null;
+    const [gitDir, commonOut] = execFileSync(
+      "git",
+      ["rev-parse", "--absolute-git-dir", "--git-common-dir"],
+      { cwd, encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
+    )
+      .trim()
+      .split("\n")
+      .map((l) => l.trim());
+    if (!gitDir || !commonOut) return [];
     // `--git-common-dir` answers relatively (".git") from the repo root, so
     // it is resolved against cwd before it reaches a sandbox policy that has
     // no notion of the phase's working directory.
-    return isAbsolute(out) ? out : resolvePath(cwd, out);
+    const commonDir = isAbsolute(commonOut)
+      ? commonOut
+      : resolvePath(cwd, commonOut);
+    if (realpathOr(gitDir) === realpathOr(commonDir)) return [commonDir];
+    return [
+      gitDir,
+      join(commonDir, "objects"),
+      join(commonDir, "refs"),
+      join(commonDir, "logs"),
+    ];
   } catch {
-    return null;
+    return [];
+  }
+}
+
+function realpathOr(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
   }
 }
 
@@ -529,18 +563,18 @@ export function buildCodexArgs(
   // `.git/`, so every `git add`/`git commit` a phase runs is denied with
   // `Unable to create '…/index.lock': Operation not permitted` — measured on
   // the #1060 gate run, where exec produced correct edits it could not commit.
-  // The exclusion is not worktree-specific: a plain clone whose `.git` sits
-  // inside the workspace fails identically. Naming the git dir as a writable
-  // root keeps the sandbox otherwise intact, which `danger-full-access` would
-  // not — sequant's guard hooks are meant to run inside a sandbox, not instead
-  // of one. `read-only` has nothing to write and `danger-full-access` is
-  // already unrestricted, so neither needs it.
+  // Naming the git paths a commit writes as writable roots keeps the sandbox
+  // otherwise intact, which `danger-full-access` would not — sequant's guard
+  // hooks are meant to run inside a sandbox, not instead of one. Which paths:
+  // see `resolveGitWritableRoots` (#1700 — codex 0.162.1 ignores a root on
+  // `.git` itself). `read-only` has nothing to write and `danger-full-access`
+  // is already unrestricted, so neither needs it.
   if (sandboxMode === "workspace-write") {
-    const gitDir = resolveGitCommonDir(config.cwd);
-    if (gitDir) {
+    const roots = resolveGitWritableRoots(config.cwd);
+    if (roots.length > 0) {
       args.push(
         "-c",
-        `sandbox_workspace_write.writable_roots=${JSON.stringify([gitDir])}`,
+        `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`,
       );
     }
   }
