@@ -1,4 +1,6 @@
-# Handoff: graph-2026-11-simplify, wave close (2026-11-18)
+# Handoff: graph-2026-11-simplify, graph closed (2026-12-04)
+
+The graph is closed: tracker #1645 was closed on 2026-12-04 with every node closed. `main` = `3ca116923` at the close. The paragraphs below are the 3.0.0 wave close of 2026-11-18, kept as written.
 
 `main` = `63d74cb02` ("chore: release v3.0.0 (#1701)"), tagged `v3.0.0`. Tracker #1645. Merge consent was **stop at every PR** (I-5) throughout. Every merge below had the owner's word, logged in the research repo's decision log.
 
@@ -22,22 +24,25 @@ sequant 3.0.0 was published to npm under `next` on 2026-11-18 and promoted to `l
 | #1655 smoke | closed, owner: `SMOKE: ship` | — (gate) |
 | #1656 pin | closed, route C | `admarble/harness` `d08032a`: `scripts/launch.sh` runs `~/.sequant/pins/2.20.0/node_modules/.bin/sequant`. OQ-5: no other repo needs a pin |
 | #1657 release | closed, ACs 1–4 pass (comment on #1657) | `6c2f28ccc` (PR #1702, canary on a major), `63d74cb02` (PR #1701) |
-| #1653 #1068 pre-registration (E8) | **open: waiting for the owner's approval** | — |
-| #1654 hook precision, 50 labels | **open: waiting for the owner's labels** | — |
+| #1653 #1068 pre-registration (E8) | closed 2026-12-04, approved by the owner as written; ACs 1–5 pass | — (the pre-registration is a comment on #1068; no run has fired, and each stage needs the owner's word) |
+| #1654 hook precision, 50 labels | closed 2026-12-04, labels accepted by the owner as proposed | `3ca116923` (PR #1715): `docs/evidence/hook-precision-2026-11.md`, counts only |
 
 ## After 3.0 (filed, outside this graph)
 
 - #1682: CLI wrappers.
 - #1689: the summary's "N unmet" counts gap bullets.
 - #1692: the AC record is never refreshed.
-- #1700: codex sandbox `git add` exits 128, on macOS 27.2.1 locally and in CI on `ubuntu-26.04`. CI's `test` job is pinned to `ubuntu-24.04` (PR #1711, `943d44381`), where that conformance item skips. The pin restores the skip and repairs nothing.
+- #1700: codex sandbox `git add` exits 128, on macOS 27.2.1 locally and in CI on `ubuntu-26.04`. **Closed 2026-12-04** by `ada92b75d` (PR #1716): for a linked worktree the driver grants the per-worktree git dir plus the shared `objects`, `refs` and `logs`, never `hooks` or `config` (ADR 0024). The same PR removed the `ubuntu-24.04` pin of PR #1711, and `test` passed on `ubuntu-26.04` with the commit item running. #1480 was closed as its duplicate.
 - #1662: `/assess`'s skill line (OQ-7: skill items run as their own PRs).
 
 ## Next
 
-1. **Owner:** approve E8 (#1653), and confirm or correct the 50 labels (#1654). Then close tracker #1645.
-2. #1700: repair the codex sandbox failure, then un-pin the `test` job in `.github/workflows/ci.yml`. Whether a codex phase on 3.0.0 can commit in a worktree is unknown until a live codex run.
-3. Take `main` into the two feature-branch checkouts that still fail `doctor` on Hook channels.
+Nothing is left in this graph. Open outside it:
+
+1. A live `codex exec -s workspace-write` phase has not been run under the new grants; PR #1716 was verified with `codex sandbox` and the conformance tests. In that probe `git add`, `git commit` and `git push` exit 0. `git push -u` pushes but can't write the upstream to `.git/config`, by design of the grant. A plain (non-worktree) checkout still can't commit under codex-cli 0.162.1; phases run in linked worktrees.
+2. E8 (#1068): approved, not fired. Each stage is fired by the owner's word from a launchd job.
+3. #1662, #1682, #1689, #1692, as above.
+4. Take `main` into the two feature-branch checkouts that still fail `doctor` on Hook channels.
 
 ## Soak (2026-11-18 to 2026-11-24)
 
