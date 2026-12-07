@@ -79,3 +79,4 @@ Why the chosen option wins on the dimensions that matter here, and what it gives
 | [0021](0021-review-residue-read-first.md) | The "Read first" comment is posted once per PR after the post-QA PR update, deduped by reading the PR | Proposed |
 | [0022](0022-hook-channel-manifest-field.md) | The hook channel is a manifest field, `"hooks": "plugin"`, not an install group | Proposed |
 | [0023](0023-mutation-verification-cli.md) | Mutation verification is a CLI that certifies the named test's own result, with vitest behind an injected runner | Proposed |
+| [0024](0024-codex-git-subpath-writable-roots.md) | The codex driver grants the paths below `.git` that a commit writes, not `.git` itself | Proposed |

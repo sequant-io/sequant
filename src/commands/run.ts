@@ -9,6 +9,7 @@ import { checkVersionCached, getVersionWarning } from "../lib/version-check.js";
 import { ui } from "../lib/cli-ui.js";
 import { parseBatches } from "../lib/workflow/batch-executor.js";
 import { RunOrchestrator } from "../lib/workflow/run-orchestrator.js";
+import { emitExperimentalWarnings } from "./run-experimental.js";
 import { displayConfig, displaySummary } from "./run-display.js";
 import { buildProgressWiring } from "./run-progress.js";
 import {
@@ -64,16 +65,6 @@ export async function runCommand(
   }
   const settings = await getSettings();
 
-  // #605: --stacked implies --chain; reject explicit --no-chain combo before
-  // we evaluate any --chain-dependent constraint below.
-  if (options.stacked && options.chain === false) {
-    rejectPreflight("❌ --stacked cannot be combined with --no-chain");
-    return;
-  }
-  if (options.stacked) {
-    options.chain = true;
-  }
-
   if (options.chain && options.batch?.length) {
     rejectPreflight("❌ --chain cannot be used with --batch");
     return;
@@ -97,6 +88,8 @@ export async function runCommand(
       ),
     );
   }
+
+  emitExperimentalWarnings(issues, options, batches);
 
   const init = { options, settings, manifest: manifestForRun(manifest) };
   const resolved = RunOrchestrator.resolveConfig(init, issues, batches);

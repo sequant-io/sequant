@@ -73,7 +73,12 @@ import {
 } from "../relay/activation.js";
 import { getSettings } from "../settings.js";
 import { GhCommandError, GitHubProvider } from "./platforms/github.js";
-import { recordAcStatuses, type AcStatusEntry } from "./ac-status.js";
+import {
+  acRecordFor,
+  recordAcStatuses,
+  type AcStatusEntry,
+} from "./ac-status.js";
+import { needsHumanAcs, type NeedsHumanAc } from "../evidence-reach.js";
 import type { PlatformProvider } from "./platforms/platform-provider.js";
 import {
   runReadyGate,
@@ -1058,7 +1063,8 @@ interface ReadyGateForIssueArgs {
  * otherwise a crashed gate is indistinguishable from an approved one, and the
  * whole point of the flag (a second look actually happened) is silently lost.
  */
-async function runReadyGateForIssue(
+/** @internal Exported for testing only */
+export async function runReadyGateForIssue(
   args: ReadyGateForIssueArgs,
 ): Promise<{ result?: ReadyResult; error?: string }> {
   const {
@@ -1214,6 +1220,11 @@ interface IssueRunState {
    * post-QA PR update never runs.
    */
   earlyPr: { number: number; url: string } | null;
+  /**
+   * #1652: the ACs whose Evidence a person runs, classified once at the
+   * first qa dispatch. Null until then.
+   */
+  needsHuman: NeedsHumanAc[] | null;
 }
 
 /** #1507: one outer quality-loop iteration, as its phase steps see it. */
@@ -1253,6 +1264,7 @@ function createIssueRunState(): IssueRunState {
     acNotMetStreak: [],
     repeatHaltBundle: null,
     earlyPr: null,
+    needsHuman: null,
   };
 }
 
@@ -1376,20 +1388,9 @@ async function openOrUpdatePR(
     title: issueTitle,
     labels,
     services: { stateManager },
-    chain,
     baseBranch,
   } = env.ctx;
   const { phaseResults } = state;
-  // #605: under --stacked, target predecessor branch (only for non-first,
-  // non-last issues). The last PR targets the run's base (#1386: `--base`,
-  // else the repo default) so partial progress can land.
-  const stackOptions =
-    chain?.predecessorBranch || chain?.stackManifest
-      ? {
-          prBase: chain.predecessorBranch,
-          stackManifest: chain.stackManifest,
-        }
-      : undefined;
   // #1223 AC-2: surface exec's own `## Summary` in the PR body instead of
   // the placeholder text.
   // The latest exec pass: a quality-loop iteration re-runs exec, and the
@@ -1462,7 +1463,6 @@ async function openOrUpdatePR(
     prBranch,
     config.verbose,
     labels,
-    stackOptions,
     after.qaVerdict,
     after.readyGateReport,
     // #1197: closing-keyword mode + its label override, resolved once by
@@ -2156,6 +2156,30 @@ async function runPhaseStep(
 }
 
 /**
+ * #1652: classify the issue's AC Evidence once, from the same AC record
+ * `recordAcStatuses` reads. No state manager (a dry run) or no AC record
+ * classifies nothing.
+ */
+async function classifyIssueEvidence(
+  env: IssueRunEnv,
+  state: IssueRunState,
+): Promise<NeedsHumanAc[]> {
+  if (state.needsHuman) return state.needsHuman;
+  const { issueNumber, services } = env.ctx;
+  let needsHuman: NeedsHumanAc[] = [];
+  if (services.stateManager) {
+    try {
+      const record = await acRecordFor(issueNumber, services.stateManager);
+      if (record) needsHuman = needsHumanAcs(record.items);
+    } catch (err) {
+      noteSuppressed("state", err, "evidence reach");
+    }
+  }
+  state.needsHuman = needsHuman;
+  return needsHuman;
+}
+
+/**
  * Emits the phase's start and dispatches it.
  */
 async function dispatchLoopPhase(
@@ -2196,6 +2220,9 @@ async function dispatchLoopPhase(
     }
   }
 
+  // #1652: the classification feeds the run log's per-AC `reach` and the
+  // summary; the do-not-run block itself joins in `executePhase` (#1688).
+  if (phase === "qa") await classifyIssueEvidence(env, state);
   const dispatchConfig = withActivityHook(
     env.issueConfig,
     issueNumber,
@@ -2384,6 +2411,7 @@ async function recordLoopPhaseOutcome(
       output: result.output,
       stateManager,
       logWriter: env.ctx.services.logWriter,
+      needsHuman: state.needsHuman ?? undefined,
     });
     if (ignored.length > 0) {
       warn(
@@ -2939,7 +2967,7 @@ async function postReadFirstForPR(
   worktreePath: string,
   postQaPr: number | undefined,
 ): Promise<void> {
-  const { issueNumber, chain, baseBranch, services } = env.ctx;
+  const { issueNumber, baseBranch, services } = env.ctx;
   if (!state.phaseResults.some((p) => p.phase === "qa")) return;
   const provider = env.ctx.readFirstProvider ?? new GitHubProvider();
   const prNumber = await resolveReadFirstPR(
@@ -2959,7 +2987,7 @@ async function postReadFirstForPR(
   await deliverReadFirstComment({
     provider,
     worktreePath,
-    baseBranch: chain?.predecessorBranch ?? baseBranch ?? "main",
+    baseBranch: baseBranch ?? "main",
     prNumber,
     issueNumber,
     mutationMarkers,
@@ -3117,6 +3145,8 @@ async function deliverIssueBranch(
     // its terminal reason (AC-6).
     readyGate: readyGateResult,
     readyGateError,
+    // #1652 (E-4): whatever the QA output said.
+    ...(state.needsHuman?.length ? { needsHuman: state.needsHuman } : {}),
   };
 }
 

@@ -21,6 +21,7 @@ import {
   AUTO_WAIT_BUFFER_MS,
   parseQaSummary,
   parseSpecDivergence,
+  mapAgentSuccessToPhaseResult,
 } from "./phase-executor.js";
 import { classifyError } from "./error-classifier.js";
 import {
@@ -210,6 +211,12 @@ beforeEach(() => {
     GitHubProvider.prototype,
     "fetchIssueCommentBodiesSync",
   ).mockReturnValue([]);
+  // #1652: the qa dispatch reads the AC record, falling back to the issue
+  // body through `gh issue view` when state has none; null is what it
+  // returns when gh fails.
+  vi.spyOn(GitHubProvider.prototype, "fetchIssueBodySync").mockReturnValue(
+    null,
+  );
   // Default: all phases succeed
   mockExecutePhase.mockResolvedValue(successResult("exec"));
 });
@@ -1814,9 +1821,9 @@ describe("#1223: the PR body gets the latest exec pass's output", () => {
 
     expect(passes()).toBe(2);
     // The post-QA call is the last; the after-exec calls pass no verdict.
-    // `qaVerdict` is createPR's 8th positional argument.
-    expect(mockCreatePR.mock.calls.at(-1)![7]).toBe("NEEDS_VERIFICATION");
-    expect(mockCreatePR.mock.calls[0][7]).toBeUndefined();
+    // `qaVerdict` is createPR's 7th positional argument.
+    expect(mockCreatePR.mock.calls.at(-1)![6]).toBe("NEEDS_VERIFICATION");
+    expect(mockCreatePR.mock.calls[0][6]).toBeUndefined();
   });
 
   it("hands createPR the latest QA pass's findings as follow-ups (#1249 AC-2)", async () => {
@@ -1935,8 +1942,8 @@ describe("#749: AC_MET_BUT_NOT_A_PLUS breaks to PR (run-path integration)", () =
 
     // The verdict is forwarded as the 8th arg so the PR body surfaces the
     // "not A+" note. The after-exec call has no verdict yet.
-    expect(mockCreatePR.mock.calls[0][7]).toBeUndefined();
-    expect(mockCreatePR.mock.calls[1][7]).toBe("AC_MET_BUT_NOT_A_PLUS");
+    expect(mockCreatePR.mock.calls[0][6]).toBeUndefined();
+    expect(mockCreatePR.mock.calls[1][6]).toBe("AC_MET_BUT_NOT_A_PLUS");
   });
 });
 
@@ -2480,7 +2487,7 @@ describe("#1247: exec summary persists for a later qa-only run (AC-3) and --no-p
       worktree: { path: "/tmp/wt-1247", branch: "feature/1247" },
     });
     expect(mockCreatePR).toHaveBeenCalledTimes(1);
-    expect(mockCreatePR.mock.calls[0][7]).toBeUndefined();
+    expect(mockCreatePR.mock.calls[0][6]).toBeUndefined();
     expect(stateManager.issues.get(1247)?.execSummary).toBe(
       "The exec summary from run 1.",
     );
@@ -2699,12 +2706,12 @@ describe("#1247: exec summary persists for a later qa-only run (AC-3) and --no-p
       expect(afterExec).toBeLessThan(qaOrder);
       expect(afterQa).toBeGreaterThan(qaOrder);
       // After exec: exec's summary, no verdict yet. After qa: the verdict.
-      expect(mockCreatePR.mock.calls[0][7]).toBeUndefined();
+      expect(mockCreatePR.mock.calls[0][6]).toBeUndefined();
       expect(
         (mockCreatePR.mock.calls[0].at(-1) as { execOutput?: string })
           .execOutput,
       ).toBe("## Summary\nexec work");
-      expect(mockCreatePR.mock.calls[1][7]).toBe("READY_FOR_MERGE");
+      expect(mockCreatePR.mock.calls[1][6]).toBe("READY_FOR_MERGE");
     });
 
     // #1386: the run's one resolved base reaches `rebaseBeforePR` and both
@@ -3827,6 +3834,34 @@ describe("#1250: a spec-phase SPEC_DIVERGENCE halts the run before exec", () => 
     expect(result.phaseResults.some((p) => p.phase === "exec")).toBe(true);
   });
 
+  it("spec divergence without timestamp halts before exec", async () => {
+    // The real mapping turns raw agent output into the PhaseResult, so the
+    // parser is exercised rather than a mocked `specDivergence` field.
+    const spec = mapAgentSuccessToPhaseResult(
+      "spec",
+      {
+        success: true,
+        output:
+          'plan\n<!-- SEQUANT_PHASE: {"phase":"spec","status":"failed","outcome":"SPEC_DIVERGENCE","divergenceAcs":"AC-3","error":"owner must amend AC-3"} -->',
+      },
+      10,
+      process.cwd(),
+      1250,
+      { specMarkerPostedSince: () => false },
+    );
+    expect(spec.specDivergence).toEqual({
+      acs: "AC-3",
+      message: "owner must amend AC-3",
+    });
+
+    const { result, printed } = await runWithSpec(spec);
+
+    expect(mockExecutePhase.mock.calls.map((c) => c[1])).toEqual(["spec"]);
+    expect(result.success).toBe(false);
+    expect(printed).toContain("Ladder halt: SPEC_DIVERGENCE");
+    expect(printed).toContain("Declared impossible: AC-3");
+  });
+
   it("parseSpecDivergence reads the outcome from a spec-phase marker", () => {
     const parsed = parseSpecDivergence(
       '<!-- SEQUANT_PHASE: {"phase":"spec","status":"failed","timestamp":"2026-09-30T00:00:00.000Z","outcome":"SPEC_DIVERGENCE","divergenceAcs":"AC-2","error":"lever is wrong"} -->',
@@ -3839,16 +3874,16 @@ describe("#1250: a spec-phase SPEC_DIVERGENCE halts the run before exec", () => 
 describe("#1246: a PR from a run QA has not reviewed says so", () => {
   /**
    * The body `createPR` would publish for one recorded call: the same
-   * `buildAutomatedPRBody` inputs createPR forwards (verdict = 8th positional,
-   * ready-gate report = 9th, options object last).
+   * `buildAutomatedPRBody` inputs createPR forwards (verdict = 7th positional,
+   * ready-gate report = 8th, options object last).
    */
   function bodyOf(call: unknown[]): string {
     const opts = (call.at(-1) ?? {}) as {
       qaNotRun?: { phasesRun: string[] };
     };
     return buildAutomatedPRBody(call[1] as number, {
-      qaVerdict: call[7] as string | undefined,
-      readyGateReport: call[8] as string | undefined,
+      qaVerdict: call[6] as string | undefined,
+      readyGateReport: call[7] as string | undefined,
       qaNotRun: opts.qaNotRun,
     });
   }
