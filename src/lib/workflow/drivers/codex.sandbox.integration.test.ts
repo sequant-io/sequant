@@ -9,6 +9,10 @@
  * worktree-specific — a plain clone whose `.git` sits inside the workspace
  * fails identically — so the driver names the git dir as a writable root.
  *
+ * #1700: codex 0.162.1 ignores a root on `.git` itself but honours roots
+ * below it, so for a linked worktree the driver names the per-worktree git
+ * dir and the common `objects`, `refs` and `logs` instead.
+ *
  * Real git repos (and a real `git worktree`) rather than mocks: the whole
  * point is which absolute path git actually keeps the index under, which a
  * stubbed `execFileSync` would only restate.
@@ -18,9 +22,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { execFileSync } from "child_process";
 import { mkdtempSync, rmSync, realpathSync } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { basename, isAbsolute, join } from "path";
 
-import { buildCodexArgs, resolveGitCommonDir } from "./codex.js";
+import { buildCodexArgs, resolveGitWritableRoots } from "./codex.js";
 
 /**
  * The `writable_roots` override the driver passed, or undefined.
@@ -84,22 +88,36 @@ describe("1076: .git is a writable root under workspace-write", () => {
     expect(args[args.indexOf(writableRootsArg(args)!) - 1]).toBe("-c");
   });
 
-  it("1076 names the MAIN repo's .git from inside a worktree, where the index lives", () => {
+  it("1700 names the paths below .git a commit writes from inside a worktree", () => {
     const args = buildCodexArgs("$exec 1", { cwd: worktree, phase: "exec" });
+    const common = join(repo, ".git");
+    const roots = [
+      join(common, "worktrees", basename(worktree)),
+      join(common, "objects"),
+      join(common, "refs"),
+      join(common, "logs"),
+    ];
 
-    // Not the worktree's own `.git` (a pointer file), and not
-    // `.git/worktrees/<name>` — the common dir, which contains both.
+    // Not the worktree's own `.git` (a pointer file), and not the common
+    // `.git` itself, which codex 0.162.1 keeps read-only inside any root.
     expect(writableRootsArg(args)).toBe(
-      `sandbox_workspace_write.writable_roots=${JSON.stringify([join(repo, ".git")])}`,
+      `sandbox_workspace_write.writable_roots=${JSON.stringify(roots)}`,
     );
-    expect(resolveGitCommonDir(worktree)).toBe(join(repo, ".git"));
+    // `hooks` and `config` would let code escape on the next unsandboxed git.
+    for (const root of resolveGitWritableRoots(worktree)) {
+      expect(root).not.toBe(common);
+      expect(root).not.toMatch(/[/\\](hooks|config)$/);
+    }
   });
 
-  it("1076 resolves to an absolute path, since a sandbox policy has no cwd", () => {
-    const dir = resolveGitCommonDir(repo);
+  it("1076 resolves to absolute paths, since a sandbox policy has no cwd", () => {
+    for (const cwd of [repo, worktree]) {
+      const roots = resolveGitWritableRoots(cwd);
 
-    expect(dir).toBe(join(repo, ".git"));
-    expect(dir?.startsWith("/")).toBe(true);
+      expect(roots.length).toBeGreaterThan(0);
+      for (const root of roots) expect(isAbsolute(root)).toBe(true);
+    }
+    expect(resolveGitWritableRoots(repo)).toEqual([join(repo, ".git")]);
   });
 
   it.each([
@@ -124,7 +142,7 @@ describe("1076: .git is a writable root under workspace-write", () => {
       mkdtempSync(join(tmpdir(), "sequant-1076-nogit-")),
     );
     try {
-      expect(resolveGitCommonDir(bare)).toBeNull();
+      expect(resolveGitWritableRoots(bare)).toEqual([]);
       expect(
         writableRootsArg(
           buildCodexArgs("$exec 1", { cwd: bare, phase: "exec" }),
