@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`/assess` emits an explicit `--phases` with `test` for a ui-labelled issue whose workflow includes it (#1662).** Its minimal-flags rule still said the ui label adds `test`, which #1649 removed from `determinePhasesForIssue`, so the displayed shorthand could run without the phase the issue's `phases[]` marker recorded.
 - **A codex phase can commit again under codex-cli 0.162.1 (#1700).** From 0.162.1 the codex sandbox keeps `.git` read-only inside any writable root, `.git` itself included, so `git add` exited 128 on `index.lock`. In a linked worktree the driver now names the per-worktree git dir and the common `objects`, `refs` and `logs` as `writable_roots`, never `hooks` or `config`. Verified on 0.162.1 and on the 0.154.0 floor. A plain checkout (`--no-worktree`) keeps the whole-`.git` grant and still cannot commit under 0.162.1.
 
 ## [3.0.0] - 2026-11-17
