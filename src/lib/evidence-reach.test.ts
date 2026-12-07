@@ -144,3 +144,30 @@ describe("needsHumanAcs / buildEvidenceReachContext (#1652)", () => {
     );
   });
 });
+
+describe("classifyEvidenceReach — wrapper prefixes (#1682)", () => {
+  const cases: Array<[string, string]> = [
+    ["env prefix", "`env vercel env ls production`"],
+    ["npm exec", "`npm exec vercel env ls production`"],
+    ["npm x", "`npm x vercel env ls production`"],
+    ["sh -c", '`sh -c "vercel env ls production"`'],
+    ["bash -c", "`bash -c 'cd app && vercel env ls production'`"],
+    ["flyctl alias", "`flyctl status`"],
+    ["env + npx", "`env FOO=1 npx vercel env ls`"],
+  ];
+  for (const [name, evidence] of cases) {
+    it(`${name} is needs-human / production-cli`, () => {
+      expect(classifyEvidenceReach(evidence)).toEqual({
+        reach: "needs-human",
+        reasons: ["production-cli"],
+      });
+    });
+  }
+
+  it("env FOO=1 npx vitest run stays worktree", () => {
+    expect(classifyEvidenceReach("`env FOO=1 npx vitest run`")).toEqual({
+      reach: "worktree",
+      reasons: [],
+    });
+  });
+});

@@ -44,6 +44,7 @@ const PRODUCTION_CLIS = new Set([
   "supabase",
   "netlify",
   "fly",
+  "flyctl",
   "heroku",
   "wrangler",
   "railway",
@@ -103,24 +104,60 @@ function splitSegments(command: string): string[] {
 }
 
 /**
- * The words a segment runs, after leading `VAR=x` assignments and a package
- * runner prefix (`npx [-flags]`, `bunx`, `pnpm dlx|exec`, `yarn dlx`).
+ * The words a segment runs, after leading `VAR=x` assignments and wrapper
+ * prefixes, peeled until none matches: `env [-flags] [VAR=x]`, `npx|bunx
+ * [-flags]`, `npm exec|x [-flags] [--]`, `pnpm dlx|exec`, `yarn dlx`.
  */
 function commandWords(segment: string): string[] {
   const words = segment.split(/\s+/).filter(Boolean);
+  const skipFlags = (from: number): number => {
+    let j = from;
+    while (j < words.length && words[j].startsWith("-")) {
+      const dashes = words[j] === "--";
+      j++;
+      if (dashes) break;
+    }
+    return j;
+  };
   let i = 0;
-  while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i])) i++;
-  if (words[i] === "npx" || words[i] === "bunx") {
-    i++;
-    while (i < words.length && words[i].startsWith("-")) i++;
-  } else if (
-    (words[i] === "pnpm" &&
-      (words[i + 1] === "dlx" || words[i + 1] === "exec")) ||
-    (words[i] === "yarn" && words[i + 1] === "dlx")
-  ) {
-    i += 2;
+  for (;;) {
+    const w = words[i];
+    if (w === undefined) break;
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
+      i++;
+    } else if (w === "env") {
+      i = skipFlags(i + 1);
+    } else if (w === "npx" || w === "bunx") {
+      i = skipFlags(i + 1);
+    } else if (
+      w === "npm" &&
+      (words[i + 1] === "exec" || words[i + 1] === "x")
+    ) {
+      i = skipFlags(i + 2);
+    } else if (
+      (w === "pnpm" && (words[i + 1] === "dlx" || words[i + 1] === "exec")) ||
+      (w === "yarn" && words[i + 1] === "dlx")
+    ) {
+      i += 2;
+    } else {
+      break;
+    }
   }
   return words.slice(i);
+}
+
+const SHELLS = new Set(["sh", "bash", "zsh"]);
+
+/** The string after `sh|bash|zsh -c`, outer quotes removed, else undefined. */
+function shellCString(segment: string, words: string[]): string | undefined {
+  if (!SHELLS.has(words[0]) || words[1] !== "-c") return undefined;
+  const at = segment.indexOf("-c", segment.indexOf(words[0]));
+  let inner = segment.slice(at + 2).trim();
+  const q = inner[0];
+  if ((q === "'" || q === '"') && inner.endsWith(q) && inner.length > 1) {
+    inner = inner.slice(1, -1);
+  }
+  return inner;
 }
 
 function isTextSearch(words: string[]): boolean {
@@ -145,6 +182,10 @@ function commandReasons(command: string): Set<EvidenceReachReason> {
     const words = commandWords(segment);
     if (words.length === 0) continue;
     if (PRODUCTION_CLIS.has(words[0])) reasons.add("production-cli");
+    const inner = shellCString(segment, words);
+    if (inner !== undefined) {
+      for (const r of commandReasons(inner)) reasons.add(r);
+    }
     if (!isTextSearch(words) && hasLiveUrl(segment)) reasons.add("live-url");
   }
   return reasons;
