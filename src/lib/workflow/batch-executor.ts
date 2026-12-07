@@ -2419,6 +2419,7 @@ async function recordLoopPhaseOutcome(
       );
     }
     qaAcs = acs;
+    result.acStatuses = acs.map(({ id, status }) => ({ id, status }));
   }
 
   if (phase === "qa") {
