@@ -16,7 +16,7 @@
 |------------|-------------|-------------|
 | Default workflow | `npx sequant run 532 -Q --phases spec,exec,qa` | `npx sequant run 532 -Q` |
 | testgen needed | `npx sequant run 552 -Q --phases spec,testgen,exec,qa` | `npx sequant run 552 -Q --testgen` |
-| ui-labelled | `npx sequant run 499 -Q --phases spec,exec,test,qa` | `npx sequant run 499 -Q` (since #1649 this no longer runs `test`; add `--phases spec,exec,test,qa` to get it) |
+| ui-labelled | `npx sequant run 499 -Q --phases spec,exec,test,qa` | `npx sequant run 499 -Q --phases spec,exec,test,qa` (since #1649 the ui label no longer adds `test`, so `/assess` emits `--phases` explicitly when the workflow includes it) |
 | security-review | `npx sequant run 500 -Q --phases spec,security-review,exec,qa` | `npx sequant run 500 -Q --security-review` |
 
 ## What runs at runtime
@@ -28,7 +28,7 @@ The displayed command is human shorthand. At runtime, `phase-mapper.determinePha
 - The `--security-review` flag inserts `security-review` after `spec` (idempotent — no duplicate when `auth`/`security` labels already trigger auto-detection).
 - Chain commands (`--chain`) resolve phases per issue, so each issue in the chain gets its own phase list.
 
-Example: `npx sequant run 499 -Q` for a ui-labelled issue runs `spec → exec → qa`. The `/assess` shorthand still omits `--phases` for these issues. That is skill text, outside graph-2026-11-simplify's I-1 scope, and is tracked on #1649.
+Example: `npx sequant run 499 -Q` for a ui-labelled issue runs `spec → exec → qa`. When the resolved workflow includes `test`, `/assess` emits an explicit `--phases` that lists it (#1662).
 
 ## Markers vs displayed commands
 
