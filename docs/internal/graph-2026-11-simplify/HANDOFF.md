@@ -24,7 +24,7 @@ sequant 3.0.0 was published to npm under `next` on 2026-11-18 and promoted to `l
 | #1655 smoke | closed, owner: `SMOKE: ship` | — (gate) |
 | #1656 pin | closed, route C | `admarble/harness` `d08032a`: `scripts/launch.sh` runs `~/.sequant/pins/2.20.0/node_modules/.bin/sequant`. OQ-5: no other repo needs a pin |
 | #1657 release | closed, ACs 1–4 pass (comment on #1657) | `6c2f28ccc` (PR #1702, canary on a major), `63d74cb02` (PR #1701) |
-| #1653 #1068 pre-registration (E8) | closed 2026-12-04, approved by the owner as written; ACs 1–5 pass | — (the pre-registration is a comment on #1068; no run has fired, and each stage needs the owner's word) |
+| #1653 #1068 pre-registration (E8) | closed 2026-12-04, approved by the owner as written; ACs 1–5 pass | — (the pre-registration is a comment on #1068; stage 1 ran on 2026-12-06 on the owner's word, and its result is a comment on #1068) |
 | #1654 hook precision, 50 labels | closed 2026-12-04, labels accepted by the owner as proposed | `3ca116923` (PR #1715): `docs/evidence/hook-precision-2026-11.md`, counts only |
 
 ## After 3.0 (filed, outside this graph)
@@ -39,8 +39,8 @@ sequant 3.0.0 was published to npm under `next` on 2026-11-18 and promoted to `l
 
 Nothing is left in this graph. Open outside it:
 
-1. A live `codex exec -s workspace-write` phase has not been run under the new grants; PR #1716 was verified with `codex sandbox` and the conformance tests. In that probe `git add`, `git commit` and `git push` exit 0. `git push -u` pushes but can't write the upstream to `.git/config`, by design of the grant. A plain (non-worktree) checkout still can't commit under codex-cli 0.162.1; phases run in linked worktrees.
-2. E8 (#1068): approved, not fired. Each stage is fired by the owner's word from a launchd job.
+1. A full `sequant run --agent codex` phase has not been run under the new grants. A live `codex exec -s workspace-write` turn has (2026-12-06, codex-cli 0.162.1): with the arguments `buildCodexArgs` produces at `394ff1c4d`, in a linked worktree, `git add`, `git commit` and `git push origin <branch>` each exit 0, and the commit and the remote branch were checked from outside the sandbox. As in the `codex sandbox` probe of PR #1716, `git commit` prints a non-fatal `Unable to create '…/.git/packed-refs.lock'` and no upstream is written to `.git/config`, by design of the grant. Codex runs each command through a login shell, so a shell profile that writes outside the sandbox (fnm's multishell symlink under `~/.local/state`) prints an error on every command; the commands still exit 0. A plain (non-worktree) checkout still can't commit under codex-cli 0.162.1; phases run in linked worktrees.
+2. E8 (#1068): stage 1 ran on 2026-12-06 (17 runs on the pinned build `31c6f8bdc`). Null: removing all procedure, format, gate or knowledge sections of the qa skill left what `/qa` names on the fixture unchanged, so stage 2 did not run. The result is a comment on #1068, which stays open; AC-9's held-out comparison was not run.
 3. #1662, #1682, #1689, #1692, as above.
 4. Take `main` into the two feature-branch checkouts that still fail `doctor` on Hook channels.
 
