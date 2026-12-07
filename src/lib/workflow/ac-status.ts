@@ -223,7 +223,7 @@ const CONTEXT = "ac-status:recordAcStatuses";
  * is `pending`. Null when the merge equals the stored record, so the caller
  * writes nothing.
  */
-export function mergeAcRecord(
+function mergeAcRecord(
   stored: AcceptanceCriteria,
   fresh: AcceptanceCriteria,
 ): AcceptanceCriteria | null {
