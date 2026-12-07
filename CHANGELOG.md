@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **The run summary's "N unmet" counts the issue's `not_met` ACs (#1689).** It counted QA's gap bullets, which include non-AC items such as "branch is stacked on #36". The QA phase result now carries the per-AC statuses, and a `pending` AC is not counted. When QA's output names no AC (no statuses, or every status `unknown`) it falls back to the gap count.
+- **Evidence reach sees a production CLI behind `env`, `npm exec`/`npm x` and `sh -c`/`bash -c`, and under the name `flyctl` (#1682).** Each is `needs-human` with reason `production-cli`; `env FOO=1 npx vitest run` stays `worktree`. The CLI list stays fixed.
 - **A codex phase can commit again under codex-cli 0.162.1 (#1700).** From 0.162.1 the codex sandbox keeps `.git` read-only inside any writable root, `.git` itself included, so `git add` exited 128 on `index.lock`. In a linked worktree the driver now names the per-worktree git dir and the common `objects`, `refs` and `logs` as `writable_roots`, never `hooks` or `config`. Verified on 0.162.1 and on the 0.154.0 floor. A plain checkout (`--no-worktree`) keeps the whole-`.git` grant and still cannot commit under 0.162.1.
 
 ## [3.0.0] - 2026-11-17
