@@ -127,9 +127,12 @@ function toIssueSummary(r: IssueResult): IssueSummary {
       summary.qaVerdict = String(failedPhase.verdict);
     }
     // #1689: count the issue's `not_met` ACs, not QA's gap bullets (which
-    // include non-AC items). Unparsed statuses fall back to the gap count.
-    if (failedPhase?.acStatuses?.length) {
-      summary.unmetCount = failedPhase.acStatuses.filter(
+    // include non-AC items). An unparsed QA output still yields one `unknown`
+    // entry per declared AC, so "parsed" means at least one status is not
+    // `unknown`; otherwise fall back to the gap count.
+    const acStatuses = failedPhase?.acStatuses;
+    if (acStatuses?.some((a) => a.status !== "unknown")) {
+      summary.unmetCount = acStatuses.filter(
         (a) => a.status === "not_met",
       ).length;
     } else if (failedPhase?.summary?.gaps?.length !== undefined) {

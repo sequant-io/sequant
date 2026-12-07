@@ -357,7 +357,7 @@ export interface PhaseResult {
   /**
    * Per-AC statuses parsed from the QA output (#1689), set by the batch
    * executor beside `recordAcStatuses`. The run summary counts `not_met`
-   * entries for "N unmet". Absent or empty means unparsed.
+   * entries for "N unmet". Absent, empty or all `unknown` means unparsed.
    */
   acStatuses?: Array<{ id: string; status: string }>;
   /** Last N lines of stderr captured from the agent process (#447) */

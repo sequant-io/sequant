@@ -262,6 +262,16 @@ describe("displaySummary — failure reason is the last attempt (#766)", () => {
     expect(qaWith({ acStatuses: [] }).issues[0].unmetCount).toBe(3);
   });
 
+  it("unmet count falls back to the gap count when every status is unknown (unparsed QA output)", () => {
+    const input = qaWith({
+      acStatuses: [
+        { id: "AC-1", status: "unknown" },
+        { id: "AC-2", status: "unknown" },
+      ],
+    });
+    expect(input.issues[0].unmetCount).toBe(3);
+  });
+
   it("falls back to abortReason when no phase ran (locked/aborted issue)", () => {
     const input = captureSummaryInput(
       runResult([
