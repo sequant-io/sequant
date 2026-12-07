@@ -23,7 +23,12 @@ import type {
 import { GitHubProvider } from "./platforms/github.js";
 import type { LogWriter } from "./log-writer.js";
 import type { StateManager } from "./state-manager.js";
-import type { AcceptanceCriteria, ACStatus } from "./state-schema.js";
+import type {
+  AcceptanceCriteria,
+  AcceptanceCriterion,
+  ACStatus,
+} from "./state-schema.js";
+import { updateAcceptanceCriteriaSummary } from "./state-schema.js";
 import { noteSuppressed } from "./suppressed.js";
 
 export type AcStatus = "met" | "not_met" | "pending" | "unknown";
@@ -191,8 +196,8 @@ export interface RecordAcStatusesArgs {
   stateManager: StateManager | null;
   logWriter?: LogWriter | null;
   /**
-   * @internal Test seam: reads the issue body when the state has no AC record
-   * yet. Defaults to `gh issue view`.
+   * @internal Test seam: reads the issue body the AC record is refreshed from
+   * (#1692). Defaults to `gh issue view`.
    */
   fetchBody?: (issueNumber: number) => string | null;
   /**
@@ -211,9 +216,61 @@ export interface RecordAcStatusesResult {
 const CONTEXT = "ac-status:recordAcStatuses";
 
 /**
- * The issue's AC record, registering it from the issue body when the issue is
- * tracked but has none (only `/spec` registers it otherwise). Null when the
- * issue is not tracked, has no ACs, or a read fails.
+ * #1692: merge a freshly parsed AC record into the stored one. Items follow
+ * the body's order; an id the body dropped is dropped. An item whose id
+ * (case-insensitive) matches a stored item with the same `description` and
+ * `evidence` keeps its `status`, `verifiedAt` and `notes`; every other item
+ * is `pending`. Null when the merge equals the stored record, so the caller
+ * writes nothing.
+ */
+export function mergeAcRecord(
+  stored: AcceptanceCriteria,
+  fresh: AcceptanceCriteria,
+): AcceptanceCriteria | null {
+  const storedById = new Map(
+    stored.items.map((item) => [item.id.toUpperCase(), item]),
+  );
+  const items = fresh.items.map((item) => {
+    const prior = storedById.get(item.id.toUpperCase());
+    if (
+      !prior ||
+      prior.description !== item.description ||
+      prior.evidence !== item.evidence
+    ) {
+      return item;
+    }
+    const kept = { ...item, status: prior.status };
+    if (prior.verifiedAt !== undefined) kept.verifiedAt = prior.verifiedAt;
+    if (prior.notes !== undefined) kept.notes = prior.notes;
+    return kept;
+  });
+  const unchanged =
+    items.length === stored.items.length &&
+    items.every((item, i) =>
+      AC_ITEM_FIELDS.every((key) => item[key] === stored.items[i][key]),
+    );
+  return unchanged
+    ? null
+    : updateAcceptanceCriteriaSummary({ ...fresh, items });
+}
+
+const AC_ITEM_FIELDS = [
+  "id",
+  "description",
+  "verificationMethod",
+  "status",
+  "verifiedAt",
+  "notes",
+  "evidence",
+] as const satisfies ReadonlyArray<keyof AcceptanceCriterion>;
+
+/**
+ * The issue's AC record, kept in step with the issue body (#1692): registered
+ * from the body when the issue is tracked but has none, and merged with the
+ * body (`mergeAcRecord`) when it has one, so an AC amended on GitHub reaches
+ * the record on the next read. A failed fetch, or a body with no ACs, leaves a
+ * stored record as it is. Null when the issue is not tracked, has no ACs, or
+ * a read fails.
  */
 export async function acRecordFor(
   issueNumber: number,
@@ -221,18 +278,20 @@ export async function acRecordFor(
   fetchBody: (issueNumber: number) => string | null = (n) =>
     new GitHubProvider().fetchIssueBodySync(String(n)),
 ): Promise<AcceptanceCriteria | null> {
+  let stored: AcceptanceCriteria | null;
   try {
     const issueState = await stateManager.getIssueState(issueNumber);
     if (!issueState) return null;
-    if (issueState.acceptanceCriteria) return issueState.acceptanceCriteria;
+    stored = issueState.acceptanceCriteria ?? null;
   } catch (err) {
     noteSuppressed("state", err, CONTEXT);
     return null;
   }
   const body = fetchBody(issueNumber);
-  if (!body) return null;
-  const record = extractAcceptanceCriteria(body);
-  if (record.items.length === 0) return null;
+  const fresh = body ? extractAcceptanceCriteria(body) : null;
+  if (!fresh || fresh.items.length === 0) return stored;
+  const record = stored ? mergeAcRecord(stored, fresh) : fresh;
+  if (!record) return stored;
   try {
     await stateManager.updateAcceptanceCriteria(issueNumber, record);
   } catch (err) {

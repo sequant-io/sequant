@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A codex phase can commit again under codex-cli 0.162.1 (#1700).** From 0.162.1 the codex sandbox keeps `.git` read-only inside any writable root, `.git` itself included, so `git add` exited 128 on `index.lock`. In a linked worktree the driver now names the per-worktree git dir and the common `objects`, `refs` and `logs` as `writable_roots`, never `hooks` or `config`. Verified on 0.162.1 and on the 0.154.0 floor. A plain checkout (`--no-worktree`) keeps the whole-`.git` grant and still cannot commit under 0.162.1.
+- **An AC amended on GitHub reaches the state record, the run log and the do-not-run block on the next run (#1692).** The AC record in `.sequant/state.json` was written once from the issue body and never refreshed. It is now merged with the body on every read: an AC whose text and Evidence did not change keeps its recorded status, a changed or new AC is `pending`, and a removed AC is dropped. A failed fetch, or a body with no ACs, keeps the stored record. The run log's `reach` now comes from the same function as the do-not-run block, so an issue with no state record is classified from its body in both, and an untracked issue's body is no longer cached for the life of the process.
 
 ## [3.0.0] - 2026-11-17
 

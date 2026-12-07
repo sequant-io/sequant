@@ -2,16 +2,19 @@
  * #1525 AC-1: the per-AC parse against #1524's hand-labelled fixture.
  * Offline: the fixture files only.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AcStatus,
+  acRecordFor,
   leadingIdsInBody,
   parseAcRows,
   parseAcStatuses,
 } from "./ac-status.js";
+import type { StateManager } from "./state-manager.js";
+import type { AcceptanceCriteria } from "./state-schema.js";
 
 const FIXTURE_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -122,5 +125,111 @@ describe("leadingIdsInBody", () => {
       "| AC-10 | no status here |",
     ].join("\n");
     expect(leadingIdsInBody(body).sort()).toEqual(["AC-1", "AC-7", "AC-8"]);
+  });
+});
+
+describe("refresh the AC record from the issue body (#1692)", () => {
+  const VITEST = "`npx vitest run a.test.ts` → `3 passed`";
+  const line = (id: string, text: string, evidence: string) =>
+    `- [ ] ${id}: ${text}. Evidence: ${evidence}`;
+  const bodyOf = (...lines: string[]) =>
+    ["## Acceptance Criteria", "", ...lines].join("\n");
+
+  const STORED: AcceptanceCriteria = {
+    items: [
+      {
+        id: "AC-1",
+        description: "Unit tests pass.",
+        verificationMethod: "unit_test",
+        status: "met",
+        verifiedAt: "2026-11-01T00:00:00.000Z",
+        notes: "MET | ok",
+        evidence: VITEST,
+      },
+      {
+        id: "AC-2",
+        description: "The old wording.",
+        verificationMethod: "unit_test",
+        status: "not_met",
+        notes: "NOT_MET | missing",
+        evidence: "`npx vitest run old.test.ts`",
+      },
+    ],
+    extractedAt: "2026-11-01T00:00:00.000Z",
+    summary: { total: 2, met: 1, notMet: 1, pending: 0, blocked: 0 },
+  };
+
+  function managerWith(record: AcceptanceCriteria | undefined): StateManager {
+    return {
+      getIssueState: vi
+        .fn()
+        .mockResolvedValue({ issueNumber: 1692, acceptanceCriteria: record }),
+      updateAcceptanceCriteria: vi.fn().mockResolvedValue(undefined),
+    } as unknown as StateManager;
+  }
+
+  it("refresh: an amended AC is pending with its new Evidence, a new AC is added, and an unchanged AC keeps its status", async () => {
+    const manager = managerWith(STORED);
+    const body = bodyOf(
+      line("AC-1", "Unit tests pass", VITEST),
+      line("AC-2", "The new wording", "`npx vitest run new.test.ts`"),
+      line("AC-3", "A new criterion", "`npx vitest run c.test.ts`"),
+    );
+    const record = await acRecordFor(1692, manager, () => body);
+
+    expect(record?.items.map((i) => [i.id, i.status])).toEqual([
+      ["AC-1", "met"],
+      ["AC-2", "pending"],
+      ["AC-3", "pending"],
+    ]);
+    expect(record?.items[0]).toMatchObject({
+      verifiedAt: STORED.items[0].verifiedAt,
+      notes: "MET | ok",
+    });
+    expect(record?.items[1]).toMatchObject({
+      description: "The new wording.",
+      evidence: "`npx vitest run new.test.ts`",
+    });
+    expect(record?.items[1].notes).toBeUndefined();
+    expect(record?.summary).toMatchObject({
+      total: 3,
+      met: 1,
+      notMet: 0,
+      pending: 2,
+    });
+    expect(manager.updateAcceptanceCriteria).toHaveBeenCalledTimes(1);
+    expect(manager.updateAcceptanceCriteria).toHaveBeenCalledWith(1692, record);
+  });
+
+  it("refresh: an AC dropped from the body is dropped from the record", async () => {
+    const manager = managerWith(STORED);
+    const record = await acRecordFor(1692, manager, () =>
+      bodyOf(line("AC-1", "Unit tests pass", VITEST)),
+    );
+    expect(record?.items.map((i) => i.id)).toEqual(["AC-1"]);
+    expect(record?.items[0].status).toBe("met");
+    expect(manager.updateAcceptanceCriteria).toHaveBeenCalledTimes(1);
+  });
+
+  it("refresh: an unchanged body writes nothing and returns the stored record", async () => {
+    const manager = managerWith(STORED);
+    const body = bodyOf(
+      line("AC-1", "Unit tests pass", VITEST),
+      line("AC-2", "The old wording", "`npx vitest run old.test.ts`"),
+    );
+    const record = await acRecordFor(1692, manager, () => body);
+    expect(record).toBe(STORED);
+    expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
+  });
+
+  it("refresh: a failed fetch or a body with no ACs keeps the stored record and writes nothing", async () => {
+    for (const fetchBody of [
+      () => null,
+      () => "## Problem\n\nNo criteria here.",
+    ]) {
+      const manager = managerWith(STORED);
+      expect(await acRecordFor(1692, manager, fetchBody)).toBe(STORED);
+      expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
+    }
   });
 });
