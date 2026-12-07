@@ -287,7 +287,12 @@ export async function acRecordFor(
     noteSuppressed("state", err, CONTEXT);
     return null;
   }
-  const body = fetchBody(issueNumber);
+  let body: string | null = null;
+  try {
+    body = fetchBody(issueNumber);
+  } catch (err) {
+    noteSuppressed("platform", err, CONTEXT);
+  }
   const fresh = body ? extractAcceptanceCriteria(body) : null;
   if (!fresh || fresh.items.length === 0) return stored;
   const record = stored ? mergeAcRecord(stored, fresh) : fresh;

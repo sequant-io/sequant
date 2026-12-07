@@ -222,10 +222,13 @@ describe("refresh the AC record from the issue body (#1692)", () => {
     expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
   });
 
-  it("refresh: a failed fetch or a body with no ACs keeps the stored record and writes nothing", async () => {
+  it("refresh: a failed or throwing fetch, or a body with no ACs, keeps the stored record and writes nothing", async () => {
     for (const fetchBody of [
       () => null,
       () => "## Problem\n\nNo criteria here.",
+      () => {
+        throw new Error("gh unavailable");
+      },
     ]) {
       const manager = managerWith(STORED);
       expect(await acRecordFor(1692, manager, fetchBody)).toBe(STORED);
