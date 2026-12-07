@@ -39,10 +39,26 @@ vi.mock("./git-diff-utils.js", () => ({
 
 import { executePhaseWithRetry } from "./phase-executor.js";
 import { runIssueWithLogging } from "./batch-executor.js";
+import { GitHubProvider } from "./platforms/github.js";
 
 const mockExecutePhase = vi.mocked(executePhaseWithRetry);
 
 const COMMAND = "npx tsx --env-file=.env.local scripts/dev/query.ts";
+
+/** #1692: the record is refreshed from the body, so the body states the ACs. */
+function bodyWith(items: Array<{ id: string; evidence?: string }>): string {
+  return [
+    "## Acceptance Criteria",
+    "",
+    ...items.map((i) => `- [ ] ${i.id}: ${i.id}. Evidence: ${i.evidence}`),
+  ].join("\n");
+}
+
+function useBody(items: Array<{ id: string; evidence?: string }>): void {
+  vi.spyOn(GitHubProvider.prototype, "fetchIssueBodySync").mockReturnValue(
+    bodyWith(items),
+  );
+}
 
 function stateManagerWith(
   items: Array<{ id: string; evidence?: string }>,
@@ -99,6 +115,7 @@ function configFor(phase: string): ExecutionConfig | undefined {
 }
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.stubEnv("SEQUANT_ORCHESTRATOR", "");
   mockExecutePhase.mockImplementation(
@@ -124,14 +141,13 @@ describe("phase loop evidence classification (#1652, #1688)", () => {
     const logWriter = new Proxy({ setAcStatuses } as Record<string, unknown>, {
       get: (target, prop: string) => (target[prop] ??= vi.fn()),
     }) as unknown as LogWriter;
+    const items = [
+      { id: "AC-1", evidence: "`npx vitest run a.test.ts`" },
+      { id: "AC-2", evidence: `\`${COMMAND}\`` },
+    ];
+    useBody(items);
     const result = await runIssueWithLogging(
-      makeCtx(
-        stateManagerWith([
-          { id: "AC-1", evidence: "`npx vitest run a.test.ts`" },
-          { id: "AC-2", evidence: `\`${COMMAND}\`` },
-        ]),
-        logWriter,
-      ),
+      makeCtx(stateManagerWith(items), logWriter),
     );
 
     // #1688: no caller wraps the config; executePhase joins the block.
@@ -159,13 +175,9 @@ describe("phase loop evidence classification (#1652, #1688)", () => {
   });
 
   it("records no needs-human AC when no AC needs a person", async () => {
-    const result = await runIssueWithLogging(
-      makeCtx(
-        stateManagerWith([
-          { id: "AC-1", evidence: "`npx vitest run a.test.ts`" },
-        ]),
-      ),
-    );
+    const items = [{ id: "AC-1", evidence: "`npx vitest run a.test.ts`" }];
+    useBody(items);
+    const result = await runIssueWithLogging(makeCtx(stateManagerWith(items)));
     expect(configFor("qa")).toBeDefined();
     expect(configFor("qa")?.promptContext).toBeUndefined();
     expect(result.needsHuman).toBeUndefined();

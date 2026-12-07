@@ -46,6 +46,7 @@ import { executePhaseWithRetry } from "./phase-executor.js";
 import { runIssueWithLogging } from "./batch-executor.js";
 import { recordAcStatuses } from "./ac-status.js";
 import { StateManager } from "./state-manager.js";
+import { GitHubProvider } from "./platforms/github.js";
 import { LogWriter } from "./log-writer.js";
 import { extractAcceptanceCriteria } from "../ac-parser.js";
 import { resetSuppressed, suppressedCounts } from "./suppressed.js";
@@ -75,9 +76,8 @@ const QA_OUTPUT = [
   "AC-3 was not reviewed.",
 ].join("\n");
 
-const noFetch = (): string | null => {
-  throw new Error("fetchBody must not be called when a record exists");
-};
+/** #1692: the record is refreshed from the body; an unchanged body keeps it. */
+const sameBody = (): string | null => ISSUE_BODY;
 
 let root: string;
 let stateDir: string;
@@ -124,7 +124,7 @@ describe("#1525 AC-2: recordAcStatuses writes the AC record", () => {
       issueNumber: ISSUE,
       output: QA_OUTPUT,
       stateManager,
-      fetchBody: noFetch,
+      fetchBody: sameBody,
     });
 
     const record = await readRecord();
@@ -155,7 +155,7 @@ describe("#1525 AC-2: recordAcStatuses writes the AC record", () => {
       issueNumber: ISSUE,
       output: QA_OUTPUT,
       stateManager,
-      fetchBody: noFetch,
+      fetchBody: sameBody,
     });
 
     expect(ignored).toEqual(["AC-9"]);
@@ -176,7 +176,7 @@ describe("#1525 AC-2: recordAcStatuses writes the AC record", () => {
         issueNumber: ISSUE,
         output: QA_OUTPUT,
         stateManager,
-        fetchBody: noFetch,
+        fetchBody: sameBody,
       });
 
       expect(suppressedCounts().byScope.state ?? 0).toBeGreaterThan(before);
@@ -234,6 +234,9 @@ describe("#1525: a QA phase in runIssueWithLogging feeds state and the run log",
       durationSeconds: 1,
       output: QA_OUTPUT,
     } as PhaseResult);
+    vi.spyOn(GitHubProvider.prototype, "fetchIssueBodySync").mockReturnValue(
+      ISSUE_BODY,
+    );
     const stateManager = await trackedIssue(true);
     const logDir = join(root, "logs");
     const logWriter = new LogWriter({ logPath: logDir });
