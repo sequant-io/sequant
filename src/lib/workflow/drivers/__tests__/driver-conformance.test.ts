@@ -285,11 +285,25 @@ function captureChildEnv(
 // Sandbox policies (contract items 1 and 2)
 // ---------------------------------------------------------------------------
 
+interface RunResult {
+  status: number | null;
+  stderr: string;
+}
+
+/** spawnSync's outcome as a `RunResult`, stdout discarded. */
+function runResult(r: ReturnType<typeof spawnSync>): RunResult {
+  return { status: r.status, stderr: String(r.stderr ?? "") };
+}
+
 interface SandboxRunner {
   /** Label naming the policy actually applied, for the test output. */
   label: string;
-  /** Run a command in `cwd` under the policy; returns its exit status. */
-  run(cmd: string[], cwd: string): number | null;
+  /**
+   * Run a command in `cwd` under the policy. Returns its exit status and
+   * stderr: a sandbox denial is only diagnosable from git's own message
+   * (#1700, where a dropped stderr cost two sessions).
+   */
+  run(cmd: string[], cwd: string): RunResult;
   cleanup(): void;
 }
 
@@ -306,11 +320,14 @@ function unsandboxedRunner(reason: string): SandboxRunner {
   return {
     label: `unsandboxed (${reason})`,
     run: (cmd, cwd) =>
-      spawnSync(cmd[0], cmd.slice(1), {
-        cwd,
-        stdio: "ignore",
-        timeout: SUBPROCESS_TIMEOUT_MS,
-      }).status,
+      runResult(
+        spawnSync(cmd[0], cmd.slice(1), {
+          cwd,
+          encoding: "utf-8",
+          stdio: ["ignore", "ignore", "pipe"],
+          timeout: SUBPROCESS_TIMEOUT_MS,
+        }),
+      ),
     cleanup: () => {},
   };
 }
@@ -319,7 +336,7 @@ function unsandboxedRunner(reason: string): SandboxRunner {
  * The real `codex sandbox`, configured from the *driver's own* decisions.
  *
  * The writable roots are read back out of `buildCodexArgs`, not hand-written:
- * dropping the `.git` root from the driver (the #1076 fix) makes the commit
+ * dropping the git roots from the driver (the #1076 fix) makes the commit
  * probe below fail, which is the whole point. codex-cli 0.154.0 expresses a
  * sandbox for the `sandbox` subcommand as a named `[permissions]` profile
  * rather than the `sandbox_mode` / `sandbox_workspace_write.*` keys the driver
@@ -331,6 +348,12 @@ function unsandboxedRunner(reason: string): SandboxRunner {
  * (`Unable to create '…/.git/index.lock': Operation not permitted`); with the
  * driver's `.git` root added, `git add` and `git commit` both succeed. The
  * probe discriminates — it is not a tautology.
+ *
+ * Measured on codex-cli 0.162.1 (#1700): a `write` grant on `.git`, or on a
+ * directory containing it, no longer reaches inside `.git`, and `git add`
+ * exits 128 on `…/.git/worktrees/<name>/index.lock`. Grants on paths *below*
+ * `.git` are honoured, so the driver now names the per-worktree git dir and
+ * the common `objects`, `refs` and `logs`; with those, both commands succeed.
  */
 function codexSandbox(cwd: string): SandboxRunner | { skip: string } {
   if (!whichOk("codex")) {
@@ -371,23 +394,26 @@ function codexSandbox(cwd: string): SandboxRunner | { skip: string } {
   const runner: SandboxRunner = {
     label: `codex sandbox, workspace-write, writable roots from the driver: ${writableRoots.join(", ") || "(none)"}`,
     run: (cmd, runCwd) =>
-      spawnSync(
-        "codex",
-        [
-          "sandbox",
-          "--permission-profile",
-          "sequant_conformance",
-          "-C",
-          runCwd,
-          "--",
-          ...cmd,
-        ],
-        {
-          env: { ...process.env, CODEX_HOME: codexHome },
-          stdio: "ignore",
-          timeout: SUBPROCESS_TIMEOUT_MS,
-        },
-      ).status,
+      runResult(
+        spawnSync(
+          "codex",
+          [
+            "sandbox",
+            "--permission-profile",
+            "sequant_conformance",
+            "-C",
+            runCwd,
+            "--",
+            ...cmd,
+          ],
+          {
+            env: { ...process.env, CODEX_HOME: codexHome },
+            encoding: "utf-8",
+            stdio: ["ignore", "ignore", "pipe"],
+            timeout: SUBPROCESS_TIMEOUT_MS,
+          },
+        ),
+      ),
     cleanup: () => {},
   };
 
@@ -395,10 +421,10 @@ function codexSandbox(cwd: string): SandboxRunner | { skip: string } {
   // once, with a command that cannot fail for any other reason, so a codex
   // release that changes the permissions schema reports itself rather than
   // presenting as a phantom sandbox denial.
-  const smoke = runner.run(["/bin/echo", "conformance"], cwd);
+  const smoke = runner.run(["/bin/echo", "conformance"], cwd).status;
   if (smoke !== 0) {
     return {
-      skip: `unavailable: codex sandbox rejected the permissions profile (status ${smoke}); the 0.154.0 schema this suite writes may have changed`,
+      skip: `unavailable: codex sandbox rejected the permissions profile (status ${smoke}); the permissions schema this suite writes may have changed`,
     };
   }
   return runner;
@@ -897,15 +923,13 @@ describe("driver conformance", () => {
 
         try {
           // Assert on repo state, never on an exit code read through a pipe.
-          expect(
-            prepared.run(["git", "add", "conformance.txt"], worktree),
-          ).toBe(0);
-          expect(
-            prepared.run(
-              ["git", "commit", "-q", "-m", "conformance commit"],
-              worktree,
-            ),
-          ).toBe(0);
+          const add = prepared.run(["git", "add", "conformance.txt"], worktree);
+          expect(add.status, `git add: ${add.stderr}`).toBe(0);
+          const commit = prepared.run(
+            ["git", "commit", "-q", "-m", "conformance commit"],
+            worktree,
+          );
+          expect(commit.status, `git commit: ${commit.stderr}`).toBe(0);
           const log = execFileSync("git", ["log", "--oneline", "-1"], {
             cwd: worktree,
             encoding: "utf-8",
@@ -956,7 +980,8 @@ describe("driver conformance", () => {
         }
 
         try {
-          expect(prepared.run(["gh", "api", "rate_limit"], worktree)).toBe(0);
+          const gh = prepared.run(["gh", "api", "rate_limit"], worktree);
+          expect(gh.status, `gh api: ${gh.stderr}`).toBe(0);
         } finally {
           prepared.cleanup();
         }
