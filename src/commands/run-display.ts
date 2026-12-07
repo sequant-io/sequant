@@ -126,7 +126,13 @@ function toIssueSummary(r: IssueResult): IssueSummary {
     if (failedPhase?.verdict) {
       summary.qaVerdict = String(failedPhase.verdict);
     }
-    if (failedPhase?.summary?.gaps?.length !== undefined) {
+    // #1689: count the issue's `not_met` ACs, not QA's gap bullets (which
+    // include non-AC items). Unparsed statuses fall back to the gap count.
+    if (failedPhase?.acStatuses?.length) {
+      summary.unmetCount = failedPhase.acStatuses.filter(
+        (a) => a.status === "not_met",
+      ).length;
+    } else if (failedPhase?.summary?.gaps?.length !== undefined) {
       summary.unmetCount = failedPhase.summary.gaps.length;
     }
   }

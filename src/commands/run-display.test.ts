@@ -216,6 +216,52 @@ describe("displaySummary — failure reason is the last attempt (#766)", () => {
     expect(input.issues[0].unmetCount).toBe(1);
   });
 
+  function qaWith(extra: Partial<PhaseResult>) {
+    return captureSummaryInput(
+      runResult([
+        issueResult({
+          issueNumber: 1689,
+          success: false,
+          phaseResults: [
+            phase({
+              success: false,
+              error: "AC not met",
+              verdict: "AC_NOT_MET",
+              summary: { gaps: ["a", "b", "branch is stacked"] },
+              ...extra,
+            } as Partial<PhaseResult>),
+          ],
+        }),
+      ]),
+    );
+  }
+
+  it("unmet count is the not_met ACs, not the gap bullets (#1689)", () => {
+    const input = qaWith({
+      acStatuses: [
+        { id: "AC-1", status: "not_met" },
+        { id: "AC-2", status: "pending" },
+        { id: "AC-3", status: "met" },
+      ],
+    });
+    expect(input.issues[0].unmetCount).toBe(1);
+  });
+
+  it("unmet count is 0 when statuses hold no not_met AC (pending is not unmet)", () => {
+    const input = qaWith({
+      acStatuses: [
+        { id: "AC-1", status: "pending" },
+        { id: "AC-2", status: "met" },
+      ],
+    });
+    expect(input.issues[0].unmetCount).toBe(0);
+  });
+
+  it("unmet count falls back to the gap count when no statuses were parsed", () => {
+    expect(qaWith({}).issues[0].unmetCount).toBe(3);
+    expect(qaWith({ acStatuses: [] }).issues[0].unmetCount).toBe(3);
+  });
+
   it("falls back to abortReason when no phase ran (locked/aborted issue)", () => {
     const input = captureSummaryInput(
       runResult([
