@@ -110,12 +110,16 @@ function splitSegments(command: string): string[] {
  */
 function commandWords(segment: string): string[] {
   const words = segment.split(/\s+/).filter(Boolean);
-  const skipFlags = (from: number): number => {
+  // `withArg` names flags whose next word is their argument, not the command
+  // (`env -u NAME`, `env -C DIR`, `env -P PATH`).
+  const skipFlags = (from: number, withArg?: Set<string>): number => {
     let j = from;
     while (j < words.length && words[j].startsWith("-")) {
       const dashes = words[j] === "--";
+      const takesArg = withArg?.has(words[j]) ?? false;
       j++;
       if (dashes) break;
+      if (takesArg) j++;
     }
     return j;
   };
@@ -126,7 +130,7 @@ function commandWords(segment: string): string[] {
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
       i++;
     } else if (w === "env") {
-      i = skipFlags(i + 1);
+      i = skipFlags(i + 1, ENV_FLAGS_WITH_ARG);
     } else if (w === "npx" || w === "bunx") {
       i = skipFlags(i + 1);
     } else if (
@@ -145,6 +149,8 @@ function commandWords(segment: string): string[] {
   }
   return words.slice(i);
 }
+
+const ENV_FLAGS_WITH_ARG = new Set(["-u", "-C", "-P"]);
 
 const SHELLS = new Set(["sh", "bash", "zsh"]);
 

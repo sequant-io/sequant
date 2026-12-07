@@ -154,6 +154,9 @@ describe("classifyEvidenceReach — wrapper prefixes (#1682)", () => {
     ["bash -c", "`bash -c 'cd app && vercel env ls production'`"],
     ["flyctl alias", "`flyctl status`"],
     ["env + npx", "`env FOO=1 npx vercel env ls`"],
+    ["env -u NAME", "`env -u FOO vercel env ls production`"],
+    ["env -C DIR", "`env -C app vercel env ls production`"],
+    ["env -i -u NAME VAR=x", "`env -i -u FOO BAR=1 vercel env ls`"],
   ];
   for (const [name, evidence] of cases) {
     it(`${name} is needs-human / production-cli`, () => {
@@ -163,6 +166,13 @@ describe("classifyEvidenceReach — wrapper prefixes (#1682)", () => {
       });
     });
   }
+
+  it("env -u FOO npx vitest run stays worktree", () => {
+    expect(classifyEvidenceReach("`env -u FOO npx vitest run`")).toEqual({
+      reach: "worktree",
+      reasons: [],
+    });
+  });
 
   it("env FOO=1 npx vitest run stays worktree", () => {
     expect(classifyEvidenceReach("`env FOO=1 npx vitest run`")).toEqual({
