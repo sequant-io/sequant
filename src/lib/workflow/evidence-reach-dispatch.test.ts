@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { ExecutionConfig, Phase } from "./types.js";
+import type { ExecutionConfig, Phase, RunOptions } from "./types.js";
 import { DEFAULT_CONFIG } from "./types.js";
 import type { StateManager } from "./state-manager.js";
 
@@ -35,7 +35,7 @@ import {
   executePhaseWithRetry,
   PROMPT_CONTEXT_SENTINEL,
 } from "./phase-executor.js";
-import { runReadyGateForIssue } from "./batch-executor.js";
+import { runIssueWithLogging, runReadyGateForIssue } from "./batch-executor.js";
 import { readyCommand } from "../../commands/ready.js";
 import { buildPhaseConfig, runReadyGate } from "./ready-gate.js";
 import type { RunReadyGateOptions } from "./ready-gate.js";
@@ -61,6 +61,13 @@ const BODY = [
   "",
   "- [ ] AC-1: Unit tests pass. Evidence: `npx vitest run a.test.ts` → `3 passed`",
   `- [ ] AC-2: The smoke check passes. Evidence: \`${COMMAND}\` → ok`,
+].join("\n");
+
+/** The body for {@link NONE}: no AC needs a person (#1692: the body wins). */
+const NONE_BODY = [
+  "## Acceptance Criteria",
+  "",
+  "- [ ] AC-1: Unit tests pass. Evidence: `npx vitest run a.test.ts`",
 ].join("\n");
 
 const DRY: ExecutionConfig = { ...DEFAULT_CONFIG, dryRun: true, retry: false };
@@ -236,6 +243,7 @@ describe("every phase dispatch carries the needs-human block (#1688 AC-1)", () =
 
   it("gives an issue with no needs-human AC no block", async () => {
     useState(managerWith(NONE));
+    useGitHub(NONE_BODY);
     for (const phase of ["spec", "exec", "qa", "loop"] as const) {
       const prompt = await dispatchPrompt(phase);
       expect(prompt).not.toContain(OPEN);
@@ -272,6 +280,7 @@ describe("the ready gate's passes carry the block at the prompt (#1681, #1688)",
 
   it("--ready-gate: an issue with no needs-human AC gets no block on any pass", async () => {
     useState(managerWith(NONE));
+    useGitHub(NONE_BODY);
     const { prompts } = await readyGatePrompts();
     expect(prompts.qa).not.toContain(HEADING);
     expect(prompts.loop).not.toContain(HEADING);
@@ -297,9 +306,9 @@ describe("an issue with no state record is classified from its body (#1688 AC-2)
       expect(count(prompt, LINE)).toBe(1);
     }
     // The non-dry path takes the same branch for an untracked issue.
-    expect(
-      await dispatchNeedsHumanAcs(ISSUE, false, () => BODY),
-    ).toMatchObject([{ id: "AC-2", commands: [COMMAND] }]);
+    expect(await dispatchNeedsHumanAcs(ISSUE, false, () => BODY)).toMatchObject(
+      [{ id: "AC-2", commands: [COMMAND] }],
+    );
     expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
     expect(manager.initializeIssue).not.toHaveBeenCalled();
   });
@@ -336,14 +345,41 @@ describe("an issue with no state record is classified from its body (#1688 AC-2)
     ).toEqual([]);
   });
 
-  it("no state record: the body is fetched once per issue, not once per dispatch", async () => {
+  it("no state record: an edit to the body between two dispatches is seen (#1692)", async () => {
     useState(managerWith(null));
     const fetchIssueBodySync = useGitHub();
-    const issue = 168801; // not fetched by any other case in this file
-    await dispatchNeedsHumanAcs(issue, false);
-    await dispatchNeedsHumanAcs(issue, false);
-    expect(fetchIssueBodySync).toHaveBeenCalledTimes(1);
-    expect(fetchIssueBodySync).toHaveBeenCalledWith(String(issue));
+    expect(await dispatchNeedsHumanAcs(ISSUE, false)).toMatchObject([
+      { id: "AC-2" },
+    ]);
+    fetchIssueBodySync.mockReturnValue(NONE_BODY);
+    expect(await dispatchNeedsHumanAcs(ISSUE, false)).toEqual([]);
+    expect(fetchIssueBodySync).toHaveBeenCalledTimes(2);
+    expect(fetchIssueBodySync).toHaveBeenCalledWith(String(ISSUE));
+  });
+
+  it("run log reach: the batch's classification and the qa block agree with no state record (#1692 AC-2)", async () => {
+    const manager = managerWith(null);
+    useState(manager);
+    const result = await runIssueWithLogging({
+      issueNumber: ISSUE,
+      title: "untracked",
+      labels: [],
+      config: { ...DRY, phases: ["qa"], qualityLoop: false, maxIterations: 1 },
+      options: { autoDetectPhases: false, noPr: true } as RunOptions,
+      services: { logWriter: null, stateManager: null },
+      worktree: { path: "/tmp/wt", branch: "feature/1688" },
+      postComment: vi.fn().mockResolvedValue(undefined),
+    });
+
+    // The value that feeds the run log's `reach` and the summary.
+    expect(result.needsHuman).toEqual([
+      { id: "AC-2", reasons: ["env-file"], commands: [COMMAND] },
+    ]);
+    // The block the qa dispatch carried names the same AC.
+    const qa = result.phaseResults.find((r) => r.phase === "qa");
+    expect(count(qa?.output ?? "", LINE)).toBe(1);
+    expect(block(qa?.output ?? "")).toContain("`PENDING`");
+    expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
   });
 });
 
@@ -363,6 +399,29 @@ describe("a tracked issue with no AC record (#1688)", () => {
     const acs = await dispatchNeedsHumanAcs(ISSUE, true, () => BODY);
 
     expect(acs).toMatchObject([{ id: "AC-2", commands: [COMMAND] }]);
+    expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
+  });
+});
+
+describe("a tracked issue with an AC record (#1692)", () => {
+  it("an AC amended in the body reaches the block and the record", async () => {
+    const manager = managerWith(NONE);
+    useState(manager);
+    const acs = await dispatchNeedsHumanAcs(ISSUE, false, () => BODY);
+
+    expect(acs).toMatchObject([{ id: "AC-2", commands: [COMMAND] }]);
+    expect(manager.updateAcceptanceCriteria).toHaveBeenCalledTimes(1);
+  });
+
+  it("a dry run classifies from the body, falls back to the record when the fetch fails, and writes nothing", async () => {
+    const manager = managerWith(ONE_NEEDS_HUMAN);
+    useState(manager);
+    expect(await dispatchNeedsHumanAcs(ISSUE, true, () => NONE_BODY)).toEqual(
+      [],
+    );
+    expect(await dispatchNeedsHumanAcs(ISSUE, true, () => null)).toMatchObject([
+      { id: "AC-2", commands: [COMMAND] },
+    ]);
     expect(manager.updateAcceptanceCriteria).not.toHaveBeenCalled();
   });
 });

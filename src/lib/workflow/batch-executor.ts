@@ -55,6 +55,7 @@ import {
   AUTO_WAIT_BUFFER_MS,
   createAutoWaitLedger,
   type AutoWaitLedger,
+  dispatchNeedsHumanAcs,
   executePhaseWithRetry,
   hasExecChanges,
   isWindowExhaustedRateLimit,
@@ -73,12 +74,8 @@ import {
 } from "../relay/activation.js";
 import { getSettings } from "../settings.js";
 import { GhCommandError, GitHubProvider } from "./platforms/github.js";
-import {
-  acRecordFor,
-  recordAcStatuses,
-  type AcStatusEntry,
-} from "./ac-status.js";
-import { needsHumanAcs, type NeedsHumanAc } from "../evidence-reach.js";
+import { recordAcStatuses, type AcStatusEntry } from "./ac-status.js";
+import type { NeedsHumanAc } from "../evidence-reach.js";
 import type { PlatformProvider } from "./platforms/platform-provider.js";
 import {
   runReadyGate,
@@ -2156,9 +2153,10 @@ async function runPhaseStep(
 }
 
 /**
- * #1652: classify the issue's AC Evidence once, from the same AC record
- * `recordAcStatuses` reads. No state manager (a dry run) or no AC record
- * classifies nothing.
+ * #1652: classify the issue's AC Evidence once per issue run. #1692: through
+ * `dispatchNeedsHumanAcs`, the function the do-not-run block uses, so the run
+ * log's `reach` and the block agree, including for an issue with no state
+ * record (classified from its body).
  */
 async function classifyIssueEvidence(
   env: IssueRunEnv,
@@ -2166,17 +2164,13 @@ async function classifyIssueEvidence(
 ): Promise<NeedsHumanAc[]> {
   if (state.needsHuman) return state.needsHuman;
   const { issueNumber, services } = env.ctx;
-  let needsHuman: NeedsHumanAc[] = [];
-  if (services.stateManager) {
-    try {
-      const record = await acRecordFor(issueNumber, services.stateManager);
-      if (record) needsHuman = needsHumanAcs(record.items);
-    } catch (err) {
-      noteSuppressed("state", err, "evidence reach");
-    }
-  }
-  state.needsHuman = needsHuman;
-  return needsHuman;
+  state.needsHuman = await dispatchNeedsHumanAcs(
+    issueNumber,
+    env.issueConfig.dryRun,
+    undefined,
+    services.stateManager ?? undefined,
+  );
+  return state.needsHuman;
 }
 
 /**
@@ -2419,6 +2413,7 @@ async function recordLoopPhaseOutcome(
       );
     }
     qaAcs = acs;
+    result.acStatuses = acs.map(({ id, status }) => ({ id, status }));
   }
 
   if (phase === "qa") {

@@ -62,7 +62,7 @@ import { formatElapsedTime } from "../cli-ui/format.js";
 import { phaseRegistry } from "./phase-registry.js";
 import { bracketedConsoleLog } from "./notice.js";
 import { noteSuppressed } from "./suppressed.js";
-import { getStateManager } from "./state-manager.js";
+import { getStateManager, type StateManager } from "./state-manager.js";
 import { acRecordFor } from "./ac-status.js";
 import {
   joinEvidenceReachContext,
@@ -1733,45 +1733,43 @@ async function buildPhaseEnv(
   return env;
 }
 
-/** Bodies of untracked issues, fetched once per process (#1688 AC-2). */
-const untrackedIssueBodies = new Map<number, string | null>();
-
-function fetchIssueBodyOnce(issueNumber: number): string | null {
-  if (!untrackedIssueBodies.has(issueNumber)) {
-    untrackedIssueBodies.set(
-      issueNumber,
-      new GitHubProvider().fetchIssueBodySync(String(issueNumber)),
-    );
-  }
-  return untrackedIssueBodies.get(issueNumber) ?? null;
+function fetchIssueBody(issueNumber: number): string | null {
+  return new GitHubProvider().fetchIssueBodySync(String(issueNumber));
 }
 
 /**
  * #1688: the issue's needs-human ACs, for the do-not-run block every phase
- * dispatch gets. Read from the state record. A tracked issue with no record is
- * registered from its body (`acRecordFor`), except in a dry run, which only
- * reads. An issue with no state record (`sequant ready` on an untracked issue)
- * is classified from its body, and nothing is written to state (AC-2). Never
- * throws: a failed read or fetch gives no block.
+ * dispatch gets, and (#1692) for the batch classification that feeds the run
+ * log's `reach`, so the two agree. A tracked issue reads its AC record through
+ * `acRecordFor`, which refreshes it from the body (#1692), except in a dry
+ * run, which only reads: it classifies from the body and falls back to the
+ * stored record when the fetch fails. An issue with no state record
+ * (`sequant ready` on an untracked issue) is classified from its body, and
+ * nothing is written to state (AC-2). The body is fetched on every call, so a
+ * long-lived process sees an edit. `manager` defaults to the process's
+ * (`getStateManager`); the batch passes its own when it has one. Never throws:
+ * a failed read or fetch gives no block.
  *
  * @internal Exported for testing only
  */
 export async function dispatchNeedsHumanAcs(
   issueNumber: number,
   dryRun: boolean | undefined,
-  fetchBody: (issueNumber: number) => string | null = fetchIssueBodyOnce,
+  fetchBody: (issueNumber: number) => string | null = fetchIssueBody,
+  manager?: StateManager,
 ): Promise<NeedsHumanAc[]> {
   try {
-    const stateManager = getStateManager();
+    const stateManager = manager ?? getStateManager();
     const state = await stateManager.getIssueState(issueNumber);
-    if (state?.acceptanceCriteria) {
-      return needsHumanAcs(state.acceptanceCriteria.items);
-    }
     if (state && !dryRun) {
       const record = await acRecordFor(issueNumber, stateManager, fetchBody);
       return record ? needsHumanAcs(record.items) : [];
     }
-    return needsHumanAcsFromBody(fetchBody(issueNumber));
+    const body = fetchBody(issueNumber);
+    if (!body && state?.acceptanceCriteria) {
+      return needsHumanAcs(state.acceptanceCriteria.items);
+    }
+    return needsHumanAcsFromBody(body);
   } catch (err) {
     noteSuppressed("state", err, "phase-executor:evidenceReach");
     return [];
