@@ -73,42 +73,45 @@ export function assertLabelsExist(owner: string, repo: string): void {
 }
 
 /**
- * Check if a similar upstream issue already exists
+ * Check if a similar upstream issue already exists, open or closed.
+ *
+ * Closed issues count: a finding triaged and closed as not planned must not
+ * come back as a new issue on the next run. A failed search throws instead of
+ * reading as "no duplicate" (as #1179 does for assessment issues): the weekly
+ * workflow filed one finding four times (#1667, #1694, #1706, #1713).
  */
 export async function checkForDuplicate(
   title: string,
   owner: string = "sequant-io",
   repo: string = "sequant",
 ): Promise<DuplicateCheckResult> {
-  try {
-    validateRepoParams(owner, repo);
+  validateRepoParams(owner, repo);
 
-    // Search for existing upstream issues with similar title
-    const searchTerms = extractSearchTerms(title);
-    const issues = ghProvider.searchIssuesSync(
-      `${owner}/${repo}`,
-      ["upstream"],
-      searchTerms,
-      10,
+  const searchTerms = extractSearchTerms(title);
+  const issues = ghProvider.searchIssuesOrNullSync(
+    `${owner}/${repo}`,
+    ["upstream"],
+    searchTerms,
+    10,
+    "all",
+  );
+  if (issues === null) {
+    throw new Error(
+      `Could not check ${owner}/${repo} for an existing issue like "${title}"`,
     );
-
-    // Check for similarity
-    for (const issue of issues) {
-      if (isSimilarTitle(title, issue.title)) {
-        return {
-          isDuplicate: true,
-          existingIssue: issue.number,
-          existingTitle: issue.title,
-        };
-      }
-    }
-
-    return { isDuplicate: false };
-  } catch (error) {
-    // If search fails, assume no duplicate
-    console.error("Error checking for duplicates:", error);
-    return { isDuplicate: false };
   }
+
+  for (const issue of issues) {
+    if (isSimilarTitle(title, issue.title)) {
+      return {
+        isDuplicate: true,
+        existingIssue: issue.number,
+        existingTitle: issue.title,
+      };
+    }
+  }
+
+  return { isDuplicate: false };
 }
 
 /**
@@ -134,16 +137,20 @@ export function extractSearchTerms(title: string): string {
   // Remove version patterns like v2.1.29
   let cleaned = title.replace(/v?\d+\.\d+\.\d+/g, "");
 
-  // Remove prefixes
-  cleaned = cleaned.replace(
-    /^(BREAKING|Deprecated|New tool|Hook change|feat|fix|chore):?\s*/i,
-    "",
-  );
+  // Remove prefixes, stacked ones too ("chore: Deprecated: ...")
+  const prefix =
+    /^\s*(BREAKING|Deprecated|New tool|Hook change|feat|fix|chore):?\s*/i;
+  while (prefix.test(cleaned)) {
+    cleaned = cleaned.replace(prefix, "");
+  }
 
-  // Split into words and filter
+  // Split into words and filter. Quotes, backticks and colons are search
+  // syntax: a stray `"` from a quoted phrase in a release note would leave
+  // the query unbalanced, so they are dropped from each word.
   const words = cleaned
     .toLowerCase()
     .split(/\s+/)
+    .map((w) => w.replace(/["`:]/g, ""))
     .filter((w) => w.length > 2 && !stopWords.includes(w));
 
   // Take first 5 meaningful words
@@ -179,6 +186,32 @@ export function isSimilarTitle(title1: string, title2: string): boolean {
 }
 
 /**
+ * GitHub refuses an issue or comment body over 65,536 characters ("Body is
+ * too long"). The budget leaves room for the note and for characters GitHub
+ * may count differently from JavaScript's UTF-16 length.
+ */
+export const GITHUB_BODY_LIMIT = 65536;
+const BODY_BUDGET = 60000;
+
+/**
+ * Fit a body under GitHub's limit. A longer body is cut at the last line
+ * break inside the budget and ends with a note naming how much was kept, so
+ * a long assessment still files instead of failing the run.
+ */
+export function fitIssueBody(body: string): string {
+  if (body.length <= BODY_BUDGET) return body;
+  const lastBreak = body.lastIndexOf("\n", BODY_BUDGET);
+  const kept = body.slice(0, lastBreak > 0 ? lastBreak : BODY_BUDGET);
+  return (
+    `${kept}\n\n---\n\n` +
+    `*Truncated: ${kept.length.toLocaleString("en-US")} of ` +
+    `${body.length.toLocaleString("en-US")} characters shown, to stay under ` +
+    `GitHub's ${GITHUB_BODY_LIMIT.toLocaleString("en-US")}-character limit. ` +
+    "The full report is saved under `.sequant/upstream/`.*\n"
+  );
+}
+
+/**
  * Create a GitHub issue using a temporary file for the body
  * This avoids any shell escaping issues with complex markdown content
  */
@@ -193,7 +226,7 @@ export async function createIssue(
   const tempFile = join(tmpdir(), `gh-issue-body-${Date.now()}.md`);
 
   try {
-    await writeFile(tempFile, params.body, "utf-8");
+    await writeFile(tempFile, fitIssueBody(params.body), "utf-8");
 
     const result = ghProvider.createIssueWithBodyFileSync(
       `${owner}/${repo}`,
@@ -238,7 +271,7 @@ export async function addIssueComment(
   const tempFile = join(tmpdir(), `gh-comment-${Date.now()}.md`);
 
   try {
-    await writeFile(tempFile, comment, "utf-8");
+    await writeFile(tempFile, fitIssueBody(comment), "utf-8");
 
     const success = ghProvider.commentOnIssueWithBodyFileSync(
       `${owner}/${repo}`,

@@ -195,6 +195,28 @@ describe("GitHubProvider", () => {
       ).toEqual([]);
     });
 
+    it("adds --state all only when asked, so the default call is unchanged", () => {
+      const all = deriveGhFixture(search, {
+        args: [
+          ...search.args.slice(0, 6),
+          "--state",
+          "all",
+          ...search.args.slice(6),
+        ],
+      });
+      const fake = new FakeGitHubProvider(search, all);
+      fake.searchIssuesOrNullSync(REPO, ["planned"], "PlatformProvider", 5);
+      fake.searchIssuesOrNullSync(
+        REPO,
+        ["planned"],
+        "PlatformProvider",
+        5,
+        "all",
+      );
+      expect(fake.calls[0].args).not.toContain("--state");
+      expect(fake.calls[1].args).toEqual(all.args);
+    });
+
     it("searchIssuesOrNullSync returns null on failure (#1179)", () => {
       expect(
         new FakeGitHubProvider(failing(search)).searchIssuesOrNullSync(

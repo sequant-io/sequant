@@ -11,6 +11,8 @@ import {
   addIssueComment,
   createOrLinkFinding,
   createAssessmentIssue,
+  fitIssueBody,
+  GITHUB_BODY_LIMIT,
 } from "../issues.js";
 import { validateVersion } from "../assessment.js";
 import type { Finding } from "../types.js";
@@ -161,6 +163,17 @@ describe("extractSearchTerms", () => {
     expect(terms).toBe("");
   });
 
+  it("removes stacked prefixes and drops quote, backtick and colon", () => {
+    // The title the weekly workflow filed four times (#1667, #1694, #1706,
+    // #1713): its stray `"` left an unbalanced search query.
+    const title =
+      'chore: Deprecated: Removed the Read tool\'s "file unchanged since your last Read" stub: reading an u... (from Claude Code v2.1.317)';
+    const terms = extractSearchTerms(title);
+    expect(terms).toBe("removed read tool's file unchanged");
+    expect(terms).not.toMatch(/["`:]/);
+    expect(isSimilarTitle(title, title)).toBe(true);
+  });
+
   it("removes claude and code as stop words", () => {
     const title = "Claude Code new feature";
     const terms = extractSearchTerms(title);
@@ -295,17 +308,15 @@ describe("checkForDuplicate", () => {
     expect(result.isDuplicate).toBe(false);
   });
 
-  it("returns isDuplicate false on search failure", async () => {
-    mockSearchIssuesSync.mockImplementation(() => {
-      throw new Error("gh failed");
-    });
+  it("throws when the search fails, instead of reporting no duplicate", async () => {
+    mockSearchIssuesSync.mockReturnValue(null);
 
-    const result = await checkForDuplicate("Some title");
-
-    expect(result.isDuplicate).toBe(false);
+    await expect(checkForDuplicate("Some title")).rejects.toThrow(
+      "Could not check",
+    );
   });
 
-  it("passes correct args to searchIssuesSync", async () => {
+  it("passes correct args to the search, closed issues included", async () => {
     await checkForDuplicate(
       "feat: Add ToolSearch capability",
       "my-org",
@@ -317,7 +328,27 @@ describe("checkForDuplicate", () => {
       ["upstream"],
       extractSearchTerms("feat: Add ToolSearch capability"),
       10,
+      "all",
     );
+  });
+});
+
+describe("fitIssueBody", () => {
+  it("leaves a body under the budget unchanged", () => {
+    expect(fitIssueBody("short body")).toBe("short body");
+  });
+
+  it("cuts a long body at a line break, under GitHub's limit, with a note", () => {
+    const line = "x".repeat(99) + "\n";
+    const body = line.repeat(1000); // 100,000 characters
+    const fitted = fitIssueBody(body);
+
+    expect(fitted.length).toBeLessThan(GITHUB_BODY_LIMIT);
+    expect(fitted).toContain("*Truncated: ");
+    expect(fitted).toContain("of 100,000 characters shown");
+    const kept = fitted.slice(0, fitted.indexOf("\n\n---\n\n"));
+    expect(body.startsWith(kept)).toBe(true);
+    expect(kept.length % line.length).toBe(line.length - 1);
   });
 });
 
@@ -351,6 +382,16 @@ describe("createIssue", () => {
       "The body content",
       "utf-8",
     );
+  });
+
+  it("writes a fitted body when the body is over GitHub's limit", async () => {
+    const body = "y\n".repeat(40000); // 80,000 characters
+
+    await createIssue({ title: "T", body, labels: [] });
+
+    const written = mockWriteFile.mock.calls[0][1] as string;
+    expect(written.length).toBeLessThan(GITHUB_BODY_LIMIT);
+    expect(written).toContain("*Truncated: ");
   });
 
   it("cleans up temp file on success", async () => {
@@ -488,6 +529,33 @@ describe("createOrLinkFinding", () => {
 
     expect(result.existingIssue).toBe(77);
     expect(mockCommentOnIssueWithBodyFileSync).toHaveBeenCalled();
+    expect(mockCreateIssueWithBodyFileSync).not.toHaveBeenCalled();
+  });
+
+  it("files nothing when the duplicate search fails", async () => {
+    mockSearchIssuesSync.mockReturnValue(null);
+
+    await expect(
+      createOrLinkFinding(mockFinding, "v2.1.29", 100, false),
+    ).rejects.toThrow("Could not check");
+    expect(mockCreateIssueWithBodyFileSync).not.toHaveBeenCalled();
+  });
+
+  it("links to a closed issue rather than filing again", async () => {
+    // A finding triaged and closed as not planned (the search covers closed
+    // issues) is linked, not re-filed.
+    mockSearchIssuesSync.mockReturnValue([
+      { number: 1667, title: "feat: New ToolSearch capability" },
+    ]);
+
+    const result = await createOrLinkFinding(
+      mockFinding,
+      "v2.1.29",
+      100,
+      false,
+    );
+
+    expect(result.existingIssue).toBe(1667);
     expect(mockCreateIssueWithBodyFileSync).not.toHaveBeenCalled();
   });
 

@@ -756,25 +756,33 @@ export class GitHubProvider implements PlatformProvider {
     labels: string[],
     search: string,
     limit: number = 10,
+    state: "open" | "all" = "open",
   ): Array<{ number: number; title: string }> {
-    return this.searchIssuesOrNullSync(repo, labels, search, limit) ?? [];
+    return (
+      this.searchIssuesOrNullSync(repo, labels, search, limit, state) ?? []
+    );
   }
 
   /**
    * Like {@link searchIssuesSync}, but returns null when the search fails
    * (gh error, rate limit), so a caller can refuse to act on "no match" it
-   * could not actually establish (#1179).
+   * could not actually establish (#1179). `state: "all"` also searches
+   * closed issues; the default, open only, leaves the gh call unchanged.
    */
   searchIssuesOrNullSync(
     repo: string,
     labels: string[],
     search: string,
     limit: number = 10,
+    state: "open" | "all" = "open",
   ): Array<{ number: number; title: string }> | null {
     try {
       const args = ["issue", "list", "--repo", repo];
       for (const label of labels) {
         args.push("--label", label);
+      }
+      if (state === "all") {
+        args.push("--state", "all");
       }
       args.push(
         "--search",
