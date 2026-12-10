@@ -180,6 +180,26 @@ describe.each(HOOK_COPIES)(
       expect(stderr).toMatch(/HOOK_BLOCKED: No changes to commit/);
     });
 
+    // #1665: the commit guards match `git commit` as a whole word, so git's
+    // commit-* plumbing (not a porcelain commit) passes the no-changes guard.
+    it("1665: `git commit-tree` and `git commit-graph` pass the no-changes guard on a clean tree", () => {
+      for (const cmd of [
+        'git commit-tree HEAD^{tree} -p HEAD -m "chore: test"',
+        "git commit-graph write --reachable",
+      ]) {
+        const { code, stderr } = runHook(hookPath, cmd, cleanRepo);
+        expect(code, cmd).toBe(0);
+        expect(stderr, cmd).not.toMatch(/HOOK_BLOCKED/);
+      }
+    });
+
+    it("1665: a real `git commit` beside `git commit-tree` is still blocked on a clean tree", () => {
+      const cmd = 'git commit-tree HEAD^{tree} -m "x"; git commit -m "fix: y"';
+      const { code, stderr } = runHook(hookPath, cmd, cleanRepo);
+      expect(code).toBe(2);
+      expect(stderr).toMatch(/HOOK_BLOCKED: No changes to commit/);
+    });
+
     // Regression guard: the gh-skip must require the START anchor; a non-anchored
     // mention of "gh issue" should not bypass the force-push check.
     it("regression: `echo gh issue && git push --force` is still blocked", () => {
@@ -1299,9 +1319,11 @@ describe.each(HOOK_COPIES)(
     it("981: a -m-less segment that mentions git commit cannot shadow the real commit (fail-open)", () => {
       const repo = makeStagedRepo("pre-tool-981-shadow-");
       try {
-        // A comment line, `git commit-tree`, `--amend --no-edit`, or an
-        // unquoted echo all contain "git commit" in code form but carry no
-        // -m. Selecting only the first such segment left MSG empty and skipped
+        // A comment line, `--amend --no-edit`, `--dry-run`, or an unquoted
+        // echo all contain "git commit" in code form but carry no -m.
+        // (`git commit-tree` is no longer such a segment: #1665 matches
+        // `git commit` as a whole word.) Selecting only the first such
+        // segment left MSG empty and skipped
         // validation entirely; the guard now walks every qualifying segment
         // and validates the first that yields a message.
         const shapes = [
@@ -1311,7 +1333,7 @@ describe.each(HOOK_COPIES)(
             'git commit -m "updated stuff"',
           ].join("\n"),
           'git commit --amend --no-edit && git commit -m "updated stuff"',
-          'git commit-tree -h; git commit -m "updated stuff"',
+          'git commit --dry-run; git commit -m "updated stuff"',
           'echo about to git commit now; git commit -m "updated stuff"',
         ];
         for (const cmd of shapes) {
@@ -1335,6 +1357,113 @@ describe.each(HOOK_COPIES)(
         ).toBe(0);
       } finally {
         rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("1665: the message validator ignores `git commit-tree -m`, which is not a porcelain commit", () => {
+      const repo = makeStagedRepo("pre-tool-1665-commit-tree-");
+      try {
+        const { code, stderr } = runHook(
+          hookPath,
+          'git commit-tree HEAD^{tree} -m "updated stuff"',
+          repo,
+        );
+        expect(code).toBe(0);
+        expect(stderr).not.toMatch(/Got: updated stuff/);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("1665: commit-tree with a non-conventional -m does not fail a conventional commit beside it", () => {
+      const repo = makeStagedRepo("pre-tool-1665-beside-");
+      try {
+        // The gate matches on the real commit here, so the two awk scans
+        // decide the result. The `;` and `|` shapes fail only when BOTH
+        // whole-word scans are reverted: raw_commit_segment and
+        // commit_message_from each skip commit-tree on their own. The
+        // subshell shape is one segment, so it depends on
+        // commit_message_from's anchor alone.
+        const tree = "git commit-tree HEAD^{tree}";
+        for (const cmd of [
+          `${tree} -m "updated stuff"; git commit -m "fix: ok"`,
+          `${tree} -m "updated stuff" | git commit -m "fix: ok"`,
+          `(${tree} -m "updated stuff"; git commit -m "fix: ok")`,
+        ]) {
+          const { code, stderr } = runHook(hookPath, cmd, repo);
+          expect(code, cmd).toBe(0);
+          expect(stderr, cmd).not.toMatch(/HOOK_BLOCKED/);
+        }
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("1665: a quoted mention of git commit earlier in a subshell cannot hide the real commit's message", () => {
+      const repo = makeStagedRepo("pre-tool-1665-quoted-anchor-");
+      try {
+        // commit_message_from anchors on `git commit` in code. Anchored on
+        // text that keeps its quotes, it landed inside the earlier quoted
+        // string and never read the real -m.
+        for (const cmd of [
+          '(git commit-tree HEAD^{tree} -m "wip git commit later"; git commit -m "updated stuff")',
+          '(echo "run git commit now"; git commit -m "updated stuff")',
+        ]) {
+          const { code, stderr } = runHook(hookPath, cmd, repo);
+          expect(code, cmd).toBe(2);
+          expect(stderr, cmd).toMatch(/Got: updated stuff/);
+        }
+        // A commit inside a double-quoted `$( … )` is code, not a mention.
+        const nested = runHook(
+          hookPath,
+          'echo "$(git commit -m "updated stuff")"',
+          repo,
+        );
+        expect(nested.code).toBe(2);
+        expect(nested.stderr).toMatch(/Got: updated stuff/);
+        const ok = runHook(
+          hookPath,
+          '(echo "run git commit now"; git commit -m "fix: ok")',
+          repo,
+        );
+        expect(ok.code).toBe(0);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("1665: the staged-content security scans still run for git commit-tree", () => {
+      // `git commit-tree $(git write-tree)` writes the index into a commit,
+      // so a staged secret or sensitive file must be caught there too.
+      const cmd = 'git commit-tree $(git write-tree) -p HEAD -m "chore: x"';
+      const secretRepo = makeStagedRepo("pre-tool-1665-tree-secret-");
+      const envRepo = makeStagedRepo("pre-tool-1665-tree-env-");
+      try {
+        // Build the key at runtime so no secret-shaped literal is committed.
+        // Still matches check_secrets' `AKIA[A-Z0-9]{16}`.
+        const key = "AKIA" + "IOSFODNN7EXAMPLQ";
+        writeFileSync(join(secretRepo, "c.js"), `const k = "${key}";\n`);
+        spawnSync("git", ["add", "c.js"], { cwd: secretRepo });
+        const secret = runHook(hookPath, cmd, secretRepo);
+        expect(secret.code).toBe(2);
+        expect(secret.stderr).toMatch(
+          /HOOK_BLOCKED: Hardcoded secret detected in staged changes/,
+        );
+
+        writeFileSync(join(envRepo, ".env"), "X=1\n");
+        spawnSync("git", ["add", "-f", ".env"], { cwd: envRepo });
+        const env = runHook(hookPath, cmd, envRepo);
+        expect(env.code).toBe(2);
+        expect(env.stderr).toMatch(/HOOK_BLOCKED: Sensitive file in commit/);
+
+        // commit-graph writes no commit: the scans stay off for it.
+        expect(
+          runHook(hookPath, "git commit-graph write --reachable", secretRepo)
+            .code,
+        ).toBe(0);
+      } finally {
+        rmSync(secretRepo, { recursive: true, force: true });
+        rmSync(envRepo, { recursive: true, force: true });
       }
     });
 
