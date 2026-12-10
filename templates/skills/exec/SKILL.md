@@ -22,7 +22,7 @@ allowed-tools:
   - Bash(git add:*)
   - Bash(git commit:*)
   - Bash(git log:*)
-  - Bash(git push:*)
+  - Bash(git push -u origin *)
   - Bash(git worktree:*)
   # Worktree management
   - Bash(npx sequant worktree resolve:*)
