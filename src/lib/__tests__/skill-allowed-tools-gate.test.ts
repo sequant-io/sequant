@@ -17,6 +17,11 @@
  * - #1292: `Bash(<tool> *)` / `Bash(<tool>:*)` for a file-writing or API
  *   tool in FILE_WRITE_TOOLS (`gh api`, `rm`, `sed`, …) — unless
  *   BROAD_ALLOWLIST names it with a reason.
+ * - #1324: `Bash(git push|checkout|clean …*)` — these discard work or
+ *   rewrite remotes (`git push --force`, `git checkout -- .`, `git clean
+ *   -fdx`) — unless DESTRUCTIVE_GIT_ALLOWLIST names the entry with a reason.
+ *   The denylist stays (owner decision, 2026-12-09): default-deny would need
+ *   a reasoned allowlist for every wildcard.
  *
  * Scoped to the frontmatter block (between the first two `---` lines) — the
  * skill bodies legitimately mention `Bash` and `{{PM_RUN}}`. Each case walks
@@ -111,6 +116,19 @@ const BROAD_ALLOWLIST: Record<string, string> = {
     "setup fills {{PROJECT_NAME}}; `*` also matches extra file arguments, so this is narrower than `sed:*` but not exact",
 };
 
+/** With a wildcard, these can force-push, discard work or delete files. #1324. */
+const DESTRUCTIVE_GIT_TOOLS = ["git push", "git checkout", "git clean"];
+
+/** Wildcard entries for DESTRUCTIVE_GIT_TOOLS that are kept, with the reason. */
+const DESTRUCTIVE_GIT_ALLOWLIST: Record<string, string> = {
+  "git push -u origin *":
+    "exec/release push the feature or release branch; `*` is the branch name, but `--force` still matches, so the force-push hook is the real guard",
+  "git push origin *":
+    "release pushes a version tag and rolls one back; `*` is the tag or ref, `--force` still matches, the force-push hook is the guard",
+  "git checkout -b integrate/*":
+    "merger creates the integration branch; the new branch must be under integrate/",
+};
+
 /** Frontmatter `---` block. Throws so a malformed file fails loudly. */
 function frontmatter(text: string, file: string): string {
   const lines = text.split("\n");
@@ -157,6 +175,13 @@ function violation(entry: string): string | null {
     !(cmd in BROAD_ALLOWLIST)
   ) {
     return "file-writing or API wildcard not in BROAD_ALLOWLIST (#1292)";
+  }
+  if (
+    cmd.includes("*") &&
+    DESTRUCTIVE_GIT_TOOLS.some((t) => cmd.startsWith(`${t} `)) &&
+    !(cmd in DESTRUCTIVE_GIT_ALLOWLIST)
+  ) {
+    return "destructive git wildcard not in DESTRUCTIVE_GIT_ALLOWLIST (#1324)";
   }
   // A global option before the subcommand (`git -C <path>`, `gh -R <repo>`)
   // leaves the subcommand to the wildcard: `git -C *` is `git *`.
@@ -238,6 +263,32 @@ describe("skill allowed-tools grant no broad shell access (#1287)", () => {
     "Bash(sed -i:*)",
   ])("rejects the prefix variant %s (#1292)", (entry) => {
     expect(violation(entry)).not.toBeNull();
+  });
+
+  it.each([
+    "Bash(git push:*)",
+    "Bash(git checkout:*)",
+    "Bash(git clean:*)",
+    "Bash(git push --force:*)",
+    "Bash(git clean -fdx:*)",
+  ])("rejects %s (#1324)", (entry) => {
+    expect(violation(entry)).not.toBeNull();
+  });
+
+  it("keeps allowlisted and wildcard-free destructive git entries (#1324)", () => {
+    expect(violation("Bash(git push -u origin *)")).toBeNull();
+    expect(violation("Bash(git push origin main)")).toBeNull();
+    expect(violation("Bash(git checkout -- .)")).toBeNull();
+    expect(violation("Bash(git clean -fd)")).toBeNull();
+    // A stale allowlist entry is dead weight: each one must still be granted
+    // by some skill in the tree.
+    const files = collectFiles(join(REPO_ROOT, ".claude/skills")).filter((f) =>
+      f.endsWith("/SKILL.md"),
+    );
+    const granted = files.flatMap((f) => grants(".claude/skills", f));
+    for (const cmd of Object.keys(DESTRUCTIVE_GIT_ALLOWLIST)) {
+      expect(granted).toContain(`Bash(${cmd})`);
+    }
   });
 
   it("keeps an exact, wildcard-free file-writing command (#1292)", () => {

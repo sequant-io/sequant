@@ -29,7 +29,6 @@ allowed-tools:
   - Bash(git branch:*)
   - Bash(git add:*)
   - Bash(git commit:*)
-  - Bash(git push:*)
   - Bash(git worktree:*)
   - Bash(npx sequant worktree resolve:*)
 ---

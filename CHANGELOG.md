@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Skills no longer grant wildcard `git push`, `git checkout` or `git clean` (#1324).** The allowed-tools gate rejects those wildcards unless `DESTRUCTIVE_GIT_ALLOWLIST` names the entry with a reason. `/clean` now grants `git checkout -- .`, `git clean -fd` and `git push origin main`; `/merger` grants `git checkout main` and `git checkout -b integrate/*`; `/exec` grants `git push -u origin *`; `/release` grants `git push -u origin *` and `git push origin *`; `/fullsolve` drops its `git push` grant. In an interactive session, a push, checkout or clean outside those forms now asks for permission. Orchestrated phases are unaffected.
+
 ### Fixed
 
 - **`detectPhasesFromLabels` no longer adds `test` for a ui label (#1724).** The label fallback (spec-recommendation `label-fallback`, skills preflight, and auto-detect mode (`run.autoDetectPhases`) when the spec gives no recommendation) still returned `spec,exec,test,qa` after #1649 removed the same insertion from `determinePhasesForIssue`. It now returns `spec,exec,qa`; ask for `test` with `--phases spec,exec,test,qa`. The docs match.

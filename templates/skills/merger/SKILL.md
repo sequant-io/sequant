@@ -7,7 +7,8 @@ metadata:
   version: "1.0"
 allowed-tools:
   - Bash(npx sequant worktree resolve:*)
-  - Bash(git checkout:*)
+  - Bash(git checkout main)
+  - Bash(git checkout -b integrate/*)
   - Bash(git pull:*)
   - Bash(git merge:*)
   - Bash(git merge-base:*)
