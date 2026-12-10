@@ -1401,7 +1401,14 @@ commit_message_from() {
     }
     {
         raw = $0; s = strip_comments(raw); n = length(s)
-        start = match(code_form(s), /git commit([^A-Za-z0-9_-]|$)/); if (start == 0) exit
+        # code_form does not know heredoc bodies: an apostrophe or a lone
+        # double quote in a body before the commit flips its quote state and
+        # blanks the real `git commit`. With no anchor in the code form, fall
+        # back to the text that keeps its quotes, so the message is still
+        # read, never skipped.
+        start = match(code_form(s), /git commit([^A-Za-z0-9_-]|$)/)
+        if (start == 0) start = match(s, /git commit([^A-Za-z0-9_-]|$)/)
+        if (start == 0) exit
         i = start + 10
         while (i <= n) {
             c = substr(s, i, 1)
