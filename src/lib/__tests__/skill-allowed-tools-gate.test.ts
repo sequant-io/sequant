@@ -280,6 +280,15 @@ describe("skill allowed-tools grant no broad shell access (#1287)", () => {
     expect(violation("Bash(git push origin main)")).toBeNull();
     expect(violation("Bash(git checkout -- .)")).toBeNull();
     expect(violation("Bash(git clean -fd)")).toBeNull();
+    // A stale allowlist entry is dead weight: each one must still be granted
+    // by some skill in the tree.
+    const files = collectFiles(join(REPO_ROOT, ".claude/skills")).filter((f) =>
+      f.endsWith("/SKILL.md"),
+    );
+    const granted = files.flatMap((f) => grants(".claude/skills", f));
+    for (const cmd of Object.keys(DESTRUCTIVE_GIT_ALLOWLIST)) {
+      expect(granted).toContain(`Bash(${cmd})`);
+    }
   });
 
   it("keeps an exact, wildcard-free file-writing command (#1292)", () => {
