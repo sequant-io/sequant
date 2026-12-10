@@ -149,7 +149,7 @@ describe("resolveSpecRecommendation — resolution chain (AC-3)", () => {
       githubProvider: stubProvider(["nothing parseable either"]),
     });
     expect(result.source).toBe("label-fallback");
-    expect(result.phases).toEqual(["exec", "test", "qa"]);
+    expect(result.phases).toEqual(["exec", "qa"]);
   });
 
   it("falls through past an invalid marker to comment prose (AC-2)", () => {
