@@ -249,14 +249,13 @@ Use the project's existing test framework.`,
   },
 });
 
-// Test — worktree-isolated, label-triggered (UI/frontend issues)
+// Test — worktree-isolated; never label-triggered (#1649, #1724)
 phaseRegistry.register({
   name: "test",
   skill: "test",
   promptTemplate:
     "Execute structured browser-based testing for GitHub issue #{issue}. Run the /test {issue} workflow.",
   requiresWorktree: true,
-  detect: { labels: ["ui", "frontend", "admin", "web", "browser"] },
   driverOverrides: {
     aider: {
       promptTemplate: `Test the implementation for GitHub issue #{issue}.

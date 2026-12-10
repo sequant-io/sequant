@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`detectPhasesFromLabels` no longer adds `test` for a ui label (#1724).** The label fallback (spec-recommendation `label-fallback`, skills preflight, `--auto-detect`) still returned `spec,exec,test,qa` after #1649 removed the same insertion from `determinePhasesForIssue`. It now returns `spec,exec,qa`; ask for `test` with `--phases spec,exec,test,qa`. The docs match.
 - **`/assess` emits an explicit `--phases` with `test` for a ui-labelled issue whose workflow includes it (#1662).** Its minimal-flags rule still said the ui label adds `test`, which #1649 removed from `determinePhasesForIssue`, so the displayed shorthand could run without the phase the issue's `phases[]` marker recorded.
 - **The run summary's "N unmet" counts the issue's `not_met` ACs (#1689).** It counted QA's gap bullets, which include non-AC items such as "branch is stacked on #36". The QA phase result now carries the per-AC statuses, and a `pending` AC is not counted. When QA's output names no AC (no statuses, or every status `unknown`) it falls back to the gap count.
 - **Evidence reach sees a production CLI behind `env`, `npm exec`/`npm x` and `sh -c`/`bash -c`, and under the name `flyctl` (#1682).** Each is `needs-human` with reason `production-cli`; `env FOO=1 npx vitest run` stays `worktree`. The CLI list stays fixed.

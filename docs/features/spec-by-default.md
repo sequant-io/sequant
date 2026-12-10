@@ -14,7 +14,7 @@ Since [#533](https://github.com/sequant-io/sequant/issues/533), Sequant runs the
 | `bug`, `fix`, `hotfix`, `patch` | `exec → qa` | `spec → exec → qa` |
 | `docs`, `documentation`, `readme` | `exec → qa` | `spec → exec → qa` |
 | `enhancement`, `feature`, none | `spec → exec → qa` | `spec → exec → qa` (unchanged) |
-| `ui`, `frontend`, `admin`, `web`, `browser` | `spec → exec → test → qa` | `spec → exec → test → qa` (unchanged) |
+| `ui`, `frontend`, `admin`, `web`, `browser` | `spec → exec → test → qa` | `spec → exec → qa` (#1649, #1724: a UI label no longer adds `test`) |
 | `bug` + `auth` | `spec → security-review → exec → qa` | `spec → security-review → exec → qa` (unchanged — `bug` no longer adds a competing rule) |
 
 The change applies at two layers:
@@ -84,7 +84,7 @@ This preserves the resume-friendly `◂ exec → qa` behavior in `/assess` outpu
 
 | Detection function | Location | Returns |
 |--------------------|----------|---------|
-| `detectPhasesFromLabels(labels)` | `src/lib/workflow/phase-mapper.ts` | `{ phases: Phase[], qualityLoop: boolean }` — always includes `spec` unless UI workflow applies |
+| `detectPhasesFromLabels(labels)` | `src/lib/workflow/phase-mapper.ts` | `{ phases: Phase[], qualityLoop: boolean }` — always includes `spec` |
 | Auto-detect branch | `src/lib/workflow/batch-executor.ts` | Runs spec first, then uses spec output to determine remaining phases |
 
 ## Troubleshooting
