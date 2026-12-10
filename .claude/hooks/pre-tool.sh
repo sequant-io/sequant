@@ -314,9 +314,16 @@ seg_match() {
     [[ -n "$SEGMENTS" ]] && grep -qE "$1" <<< "$SEGMENTS"
 }
 
+# GIT_COMMIT_ERE — `git commit` as a whole word (#1665). A bare substring
+# also matched plumbing such as `git commit-tree` and `git commit-graph`,
+# which never commit staged changes: the no-changes guard then blocked a
+# clean-tree `commit-tree` and the message validator checked its -m text.
+# The awk scans below use the same rule with a literal regex.
+GIT_COMMIT_ERE='git commit([^A-Za-z0-9_-]|$)'
+
 # raw_commit_segment <command> — print the raw (unsanitized) text of every
-# top-level segment of <command> whose code form contains the literal
-# substring "git commit", in order, \001-separated; nothing if none is found.
+# top-level segment of <command> whose code form contains "git commit" as a
+# whole word (GIT_COMMIT_ERE), in order, \001-separated; nothing if none is found.
 #
 # Unlike emit_segments/$SEGMENTS above — which intentionally blank quoted and
 # heredoc content so guards match only code, never data (#763) — this keeps
@@ -376,7 +383,7 @@ raw_commit_segment() {
     function emit(s, sc,   t, tc) {
         t = s; tc = sc
         sub(/^[ \t\n]+/, "", t); sub(/[ \t\n]+$/, "", t)
-        if (length(t) > 0 && index(tc, "git commit") > 0) {
+        if (length(t) > 0 && match(tc, /git commit([^A-Za-z0-9_-]|$)/) > 0) {
             printf "%s%c", t, 1
         }
     }
@@ -1185,7 +1192,7 @@ check_sensitive_files() {
 
 if [[ "${CLAUDE_HOOKS_SECURITY:-true}" != "false" ]]; then
     # Security checks for git commit
-    if [[ "$TOOL_NAME" == "Bash" ]] && seg_match 'git commit'; then
+    if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_ERE"; then
         # Skip security checks if --no-verify is used
         if ! echo "$TOOL_INPUT" | grep -qE -- '--no-verify'; then
             # Check staged files for secrets
@@ -1219,7 +1226,7 @@ fi
 # --- No-Changes Guard (AC-7) ---
 # Block commits when there are no staged or unstaged changes (prevents empty commits)
 # Skips for --amend since amending doesn't require new changes
-if [[ "$TOOL_NAME" == "Bash" ]] && seg_match 'git commit'; then
+if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_ERE"; then
     if ! echo "$TOOL_INPUT" | grep -qE -- '--amend|--allow-empty'; then
         # Resolve where to check for changes: the last resolvable `cd`
         # target if the command has one (multi-line commands included —
@@ -1267,7 +1274,7 @@ in_linked_worktree() {
 }
 
 QUALITY_LOG="${_LOG_DIR}/claude-quality.log"
-if [[ "$TOOL_NAME" == "Bash" ]] && seg_match 'git commit'; then
+if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_ERE"; then
     # Check where the commit runs: a resolvable `cd` target, else the
     # command's own cwd from the payload — not this hook process's cwd.
     COMMIT_DIR=$(resolve_cd_target "$TOOL_INPUT")
@@ -1358,7 +1365,7 @@ commit_message_from() {
     }
     {
         raw = $0; s = strip_comments(raw); n = length(s)
-        start = index(s, "git commit"); if (start == 0) exit
+        start = match(s, /git commit([^A-Za-z0-9_-]|$)/); if (start == 0) exit
         i = start + 10
         while (i <= n) {
             c = substr(s, i, 1)
@@ -1504,7 +1511,7 @@ validate_commit_subject() {
     fi
     return 0
 }
-if [[ "$TOOL_NAME" == "Bash" ]] && seg_match 'git commit'; then
+if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_ERE"; then
     # Scope extraction to each git-commit segment itself (#981), never the
     # whole command, so an earlier quoted string or a heredoc elsewhere can
     # neither supply nor shadow a message. EVERY qualifying segment that

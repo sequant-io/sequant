@@ -180,6 +180,26 @@ describe.each(HOOK_COPIES)(
       expect(stderr).toMatch(/HOOK_BLOCKED: No changes to commit/);
     });
 
+    // #1665: the commit guards match `git commit` as a whole word, so git's
+    // commit-* plumbing (which never commits staged changes) passes through.
+    it("1665: `git commit-tree` and `git commit-graph` pass the no-changes guard on a clean tree", () => {
+      for (const cmd of [
+        'git commit-tree HEAD^{tree} -p HEAD -m "chore: test"',
+        "git commit-graph write --reachable",
+      ]) {
+        const { code, stderr } = runHook(hookPath, cmd, cleanRepo);
+        expect(code, cmd).toBe(0);
+        expect(stderr, cmd).not.toMatch(/HOOK_BLOCKED/);
+      }
+    });
+
+    it("1665: a real `git commit` beside `git commit-tree` is still blocked on a clean tree", () => {
+      const cmd = 'git commit-tree HEAD^{tree} -m "x"; git commit -m "fix: y"';
+      const { code, stderr } = runHook(hookPath, cmd, cleanRepo);
+      expect(code).toBe(2);
+      expect(stderr).toMatch(/HOOK_BLOCKED: No changes to commit/);
+    });
+
     // Regression guard: the gh-skip must require the START anchor; a non-anchored
     // mention of "gh issue" should not bypass the force-push check.
     it("regression: `echo gh issue && git push --force` is still blocked", () => {
@@ -1333,6 +1353,21 @@ describe.each(HOOK_COPIES)(
         expect(
           runHook(hookPath, "git commit --amend --no-edit", repo).code,
         ).toBe(0);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    it("1665: the message validator ignores `git commit-tree -m`, which is not a porcelain commit", () => {
+      const repo = makeStagedRepo("pre-tool-1665-commit-tree-");
+      try {
+        const { code, stderr } = runHook(
+          hookPath,
+          'git commit-tree HEAD^{tree} -m "updated stuff"',
+          repo,
+        );
+        expect(code).toBe(0);
+        expect(stderr).not.toMatch(/Got: updated stuff/);
       } finally {
         rmSync(repo, { recursive: true, force: true });
       }
