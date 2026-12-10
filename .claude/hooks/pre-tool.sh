@@ -316,10 +316,17 @@ seg_match() {
 
 # GIT_COMMIT_ERE — `git commit` as a whole word (#1665). A bare substring
 # also matched plumbing such as `git commit-tree` and `git commit-graph`,
-# which never commit staged changes: the no-changes guard then blocked a
+# which are not porcelain commits: the no-changes guard then blocked a
 # clean-tree `commit-tree` and the message validator checked its -m text.
 # The awk scans below use the same rule with a literal regex.
 GIT_COMMIT_ERE='git commit([^A-Za-z0-9_-]|$)'
+
+# GIT_COMMIT_OR_TREE_ERE — `git commit` or `git commit-tree`, each as a whole
+# word. Only the staged-content security scans use it: `git commit-tree
+# $(git write-tree)` writes the index into a commit, so a staged secret or
+# sensitive file must still be caught there. `git commit-graph` writes no
+# commit and stays out.
+GIT_COMMIT_OR_TREE_ERE='git commit(-tree)?([^A-Za-z0-9_-]|$)'
 
 # raw_commit_segment <command> — print the raw (unsanitized) text of every
 # top-level segment of <command> whose code form contains "git commit" as a
@@ -348,7 +355,7 @@ GIT_COMMIT_ERE='git commit([^A-Za-z0-9_-]|$)'
 # (segments carry embedded newlines, so a newline cannot be the delimiter):
 # the caller validates EVERY one that yields a message (spec Open Question 2),
 # so a `-m`-less shadow segment that merely mentions `git commit` (a comment
-# line, `git commit-tree`, `git commit --amend --no-edit`, an unquoted echo)
+# line, `git commit --amend --no-edit`, an unquoted echo)
 # cannot hide the real commit behind it, and a decoy conventional commit
 # earlier in a compound command cannot shield a later non-conventional one —
 # both fail-opens `main` did not have, so they are closed rather than accepted.
@@ -1191,8 +1198,9 @@ check_sensitive_files() {
 }
 
 if [[ "${CLAUDE_HOOKS_SECURITY:-true}" != "false" ]]; then
-    # Security checks for git commit
-    if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_ERE"; then
+    # Security checks for git commit, and for git commit-tree, which commits
+    # the index when it is given `$(git write-tree)` (#1665)
+    if [[ "$TOOL_NAME" == "Bash" ]] && seg_match "$GIT_COMMIT_OR_TREE_ERE"; then
         # Skip security checks if --no-verify is used
         if ! echo "$TOOL_INPUT" | grep -qE -- '--no-verify'; then
             # Check staged files for secrets
@@ -1323,6 +1331,34 @@ commit_message_from() {
         }
         return out
     }
+    # code_form(s) — same-length copy of s with quoted text blanked (the
+    # quote characters and backslash escapes included), so the `git commit`
+    # anchor is found in code only. Anchoring on text that keeps its quotes
+    # let a quoted mention win: in `(git commit-tree T -m "wip git commit
+    # later"; git commit -m "updated stuff")` the anchor landed inside the
+    # first message, the flag scan started with quote parity flipped, and the
+    # real -m was never read. A `$( … )` inside double quotes is code again,
+    # as in raw_commit_segment, so `echo "$(git commit -m "x")"` still anchors.
+    function code_form(s,    n, i, c, nc, cur, depth, stk, out) {
+        n = length(s); out = ""; cur = ""; depth = 0; split("", stk)
+        for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1); nc = (i < n) ? substr(s, i + 1, 1) : ""
+            if (cur == sq) { out = out " "; if (c == sq) cur = ""; continue }
+            if (cur == dq) {
+                if (c == "$" && nc == "(") { out = out "  "; stk[++depth] = dq; cur = ""; i++; continue }
+                if (c == "\\" && i < n) { out = out "  "; i++; continue }
+                out = out " "; if (c == dq) cur = ""
+                continue
+            }
+            if (c == "\\" && i < n) { out = out "  "; i++; continue }
+            if (c == sq || c == dq) { cur = c; out = out " "; continue }
+            if (c == "$" && nc == "(") { out = out "  "; stk[++depth] = cur; i++; continue }
+            if (c == "(") { out = out " "; stk[++depth] = cur; continue }
+            if (c == ")") { out = out " "; if (depth > 0) { cur = stk[depth]; depth-- } continue }
+            out = out c
+        }
+        return out
+    }
     function heredoc_first_line(s, from,    h, k, nl, rest, e, line) {
         h = index(substr(s, from), "<<"); if (h == 0) return ""
         k = from + h - 1 + 2
@@ -1365,7 +1401,7 @@ commit_message_from() {
     }
     {
         raw = $0; s = strip_comments(raw); n = length(s)
-        start = match(s, /git commit([^A-Za-z0-9_-]|$)/); if (start == 0) exit
+        start = match(code_form(s), /git commit([^A-Za-z0-9_-]|$)/); if (start == 0) exit
         i = start + 10
         while (i <= n) {
             c = substr(s, i, 1)
