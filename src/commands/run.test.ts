@@ -484,9 +484,9 @@ describe("detectPhasesFromLabels", () => {
     expect(result.phases).toEqual(["spec", "exec", "qa"]);
   });
 
-  it("should detect UI labels and add test phase", () => {
+  it("should not add test phase for UI labels (#1724)", () => {
     const result = detectPhasesFromLabels(["ui"]);
-    expect(result.phases).toEqual(["spec", "exec", "test", "qa"]);
+    expect(result.phases).toEqual(["spec", "exec", "qa"]);
   });
 
   it("should detect complex labels and enable quality loop", () => {
@@ -522,15 +522,9 @@ describe("detectPhasesFromLabels", () => {
   it("should combine UI and security labels correctly", () => {
     const result = detectPhasesFromLabels(["ui", "auth"]);
     expect(result.phases).toContain("security-review");
-    expect(result.phases).toContain("test");
-    // Expected: spec → security-review → exec → test → qa
-    expect(result.phases).toEqual([
-      "spec",
-      "security-review",
-      "exec",
-      "test",
-      "qa",
-    ]);
+    expect(result.phases).not.toContain("test");
+    // Expected: spec → security-review → exec → qa
+    expect(result.phases).toEqual(["spec", "security-review", "exec", "qa"]);
   });
 });
 

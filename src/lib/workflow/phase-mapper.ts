@@ -68,7 +68,7 @@ function detectPhasesFromRegistry(lowerLabels: string[]): Set<string> {
  * Label → phase mapping now lives in `PhaseDefinition.detect.labels`. Only
  * the *insertion position* of detected phases remains baked in here, because
  * pipeline ordering depends on the phase's role (security-review goes after
- * spec; test goes before qa).
+ * spec).
  */
 export function detectPhasesFromLabels(labels: string[]): {
   phases: Phase[];
@@ -82,16 +82,14 @@ export function detectPhasesFromLabels(labels: string[]): {
   );
 
   const matched = detectPhasesFromRegistry(lowerLabels);
-  const isUI = matched.has("test");
   const isSecurity = matched.has("security-review");
 
   // Build phase list — spec is always included by default (#533).
   // Bug/docs labels no longer short-circuit spec; downstream consumers
   // (e.g. `issueType: "docs"` propagation) still use DOCS_LABELS for
   // metadata purposes, not for phase selection.
-  const phases: Phase[] = isUI
-    ? ["spec", "exec", "test", "qa"]
-    : ["spec", "exec", "qa"];
+  // A UI label does not add `test` (#1649, #1724); ask for it with --phases.
+  const phases: Phase[] = ["spec", "exec", "qa"];
 
   // Add security-review phase after spec if security labels detected
   if (isSecurity && phases.includes("spec")) {
