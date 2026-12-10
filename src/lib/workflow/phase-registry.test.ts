@@ -150,15 +150,9 @@ describe("Built-in phase registrations (AC-3)", () => {
     }
   });
 
-  it("test phase carries UI detect labels (replaces UI_LABELS constant)", () => {
+  it("test phase carries no detect labels: no label adds it (#1649, #1724)", () => {
     const test = phaseRegistry.get("test");
-    expect(test.detect?.labels).toEqual([
-      "ui",
-      "frontend",
-      "admin",
-      "web",
-      "browser",
-    ]);
+    expect(test.detect?.labels).toBeUndefined();
   });
 
   it("security-review phase carries security detect labels (replaces SECURITY_LABELS)", () => {

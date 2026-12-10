@@ -23,7 +23,7 @@
 
 The displayed command is human shorthand. At runtime, `phase-mapper.determinePhasesForIssue` (in `src/lib/workflow/phase-mapper.ts`) resolves phases per issue based on labels:
 
-- A UI label (`ui`, `frontend`, `admin`, `web`, `browser`) no longer adds the `test` phase to a phase list (#1649, closing #1631). Ask for it by name with `--phases spec,exec,test,qa`. In auto-detect mode (`run.autoDetectPhases`), a UI label still selects the UI workflow, which includes `test`.
+- A UI label (`ui`, `frontend`, `admin`, `web`, `browser`) no longer adds the `test` phase to a phase list (#1649, closing #1631). Ask for it by name with `--phases spec,exec,test,qa`.
 - The `--testgen` flag inserts `testgen` after `spec`.
 - The `--security-review` flag inserts `security-review` after `spec` (idempotent — no duplicate when `auth`/`security` labels already trigger auto-detection).
 - Chain commands (`--chain`) resolve phases per issue, so each issue in the chain gets its own phase list.

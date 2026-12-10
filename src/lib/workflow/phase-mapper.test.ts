@@ -67,9 +67,9 @@ describe("detectPhasesFromLabels", () => {
   });
 
   describe("UI labels", () => {
-    it("returns spec → exec → test → qa for 'ui' label", () => {
+    it("returns spec → exec → qa for 'ui' label, no test (#1724)", () => {
       const result = detectPhasesFromLabels(["ui"]);
-      expect(result.phases).toEqual(["spec", "exec", "test", "qa"]);
+      expect(result.phases).toEqual(["spec", "exec", "qa"]);
     });
   });
 
