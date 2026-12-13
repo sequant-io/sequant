@@ -1432,6 +1432,37 @@ describe.each(HOOK_COPIES)(
       }
     });
 
+    it("1665: an unbalanced quote in a heredoc body before the commit does not hide its message", () => {
+      const repo = makeStagedRepo("pre-tool-1665-heredoc-quote-");
+      try {
+        // The code-form anchor scan tracks quotes but not heredoc bodies, so
+        // an apostrophe or a lone double quote there blanks the commit after
+        // it. The scan then falls back to the text that keeps its quotes.
+        const withBody = (opener: string, body: string, msg: string) =>
+          [
+            `(cat > n.txt ${opener}`,
+            body,
+            "EOF",
+            `git commit -m "${msg}")`,
+          ].join("\n");
+        for (const cmd of [
+          withBody("<<EOF", "don't forget", "updated stuff"),
+          withBody("<<'EOF'", "don't forget", "updated stuff"),
+          withBody("<<EOF", 'say "hi', "updated stuff"),
+        ]) {
+          const { code, stderr } = runHook(hookPath, cmd, repo);
+          expect(code, cmd).toBe(2);
+          expect(stderr, cmd).toMatch(/Got: updated stuff/);
+        }
+        expect(
+          runHook(hookPath, withBody("<<EOF", "don't forget", "fix: ok"), repo)
+            .code,
+        ).toBe(0);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
     it("1665: the staged-content security scans still run for git commit-tree", () => {
       // `git commit-tree $(git write-tree)` writes the index into a commit,
       // so a staged secret or sensitive file must be caught there too.
@@ -1444,11 +1475,14 @@ describe.each(HOOK_COPIES)(
         const key = "AKIA" + "IOSFODNN7EXAMPLQ";
         writeFileSync(join(secretRepo, "c.js"), `const k = "${key}";\n`);
         spawnSync("git", ["add", "c.js"], { cwd: secretRepo });
-        const secret = runHook(hookPath, cmd, secretRepo);
-        expect(secret.code).toBe(2);
-        expect(secret.stderr).toMatch(
-          /HOOK_BLOCKED: Hardcoded secret detected in staged changes/,
-        );
+        // The second form is how commit-tree lands a commit on a branch.
+        for (const c of [cmd, `git update-ref HEAD $(${cmd})`]) {
+          const secret = runHook(hookPath, c, secretRepo);
+          expect(secret.code, c).toBe(2);
+          expect(secret.stderr, c).toMatch(
+            /HOOK_BLOCKED: Hardcoded secret detected in staged changes/,
+          );
+        }
 
         writeFileSync(join(envRepo, ".env"), "X=1\n");
         spawnSync("git", ["add", "-f", ".env"], { cwd: envRepo });
