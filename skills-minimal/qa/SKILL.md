@@ -32,7 +32,7 @@ Review the change on one issue's branch against the issue's acceptance criteria,
 
 ## What to check
 
-**Evidence.** For each criterion whose `Evidence:` clause names a command in backticks, run that exact command in the worktree and record what happened in the row's Notes cell. Such a criterion is `MET` only if the command ran here and passed. A command that fails makes it `NOT_MET`. A command you did not run leaves it `PENDING`, never `MET` on reasoning alone.
+**Evidence.** For each criterion whose `Evidence:` clause names a command in backticks, run that exact command in the worktree and record what happened in the row's Notes cell. Such a criterion is `MET` only if the command ran here and passed. A command that fails makes it `NOT_MET`. Run every such command the worktree can run; a slow command, or one another check seems to cover, is still run. A criterion may be `PENDING` only when no command available to you here can check it, and its Notes cell names the command you tried and how it failed, or the thing the worktree lacks. It is never `MET` on reasoning alone.
 
 **Evidence a person runs.** Do not run an Evidence command that needs credentials, an env file, a production CLI or a live URL. The runner lists the ones it detected under `## Evidence a person runs` in your prompt. Report each such criterion as `PENDING` with the command shown, for a person to run.
 
@@ -55,7 +55,7 @@ Take the first of these that applies:
 4. You recommend improvements: `AC_MET_BUT_NOT_A_PLUS`.
 5. Otherwise: `READY_FOR_MERGE`.
 
-Only `AC_NOT_MET` sends the work back for a fix. The other three end the run with the PR open for a person. If the branch holds no implementation, or CI on the PR is red because of the change, the verdict is `AC_NOT_MET`. If CI is pending or blocked for a reason outside the code, it is `NEEDS_VERIFICATION`.
+Only `AC_NOT_MET` sends the work back for a fix. The other three end the run with the PR open for a person. If the branch holds no implementation, or CI on the PR is red because of the change, the verdict is `AC_NOT_MET`. If CI is pending or blocked for a reason outside the code, it is `NEEDS_VERIFICATION`. CI is pending only when `gh pr checks` lists a check that is queued or running. A PR with no checks reported has no CI to wait for: say so in one line, let the verdict rest on what you ran here, and do not raise it as a `pause_for_human` finding.
 
 ## Output contract
 
