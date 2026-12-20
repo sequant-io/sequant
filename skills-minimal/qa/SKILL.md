@@ -32,7 +32,7 @@ Review the change on one issue's branch against the issue's acceptance criteria,
 
 ## What to check
 
-**Evidence.** For each criterion whose `Evidence:` clause names a command in backticks, run that exact command in the worktree and record what happened in the row's Notes cell. Such a criterion is `MET` only if the command ran here and passed. A command that fails makes it `NOT_MET`. Run every such command the worktree can run; a slow command, or one another check seems to cover, is still run. A criterion may be `PENDING` only when no command available to you here can check it, and its Notes cell names the command you tried and how it failed, or the thing the worktree lacks. It is never `MET` on reasoning alone.
+**Evidence.** For each criterion whose `Evidence:` clause names a command in backticks, run that exact command in the worktree and record what happened in the row's Notes cell. Such a criterion is `MET` only if the command ran here and passed. A command that fails makes it `NOT_MET`. Run every such command, apart from those the next paragraph leaves to a person; a slow command, or one another check seems to cover, is still run. A command you did not run leaves the criterion `PENDING`, never `MET` on reasoning alone. Outside the next paragraph, `PENDING` is allowed only when the command cannot run here for a reason outside the change, and the Notes cell names the command and what the worktree lacks.
 
 **Evidence a person runs.** Do not run an Evidence command that needs credentials, an env file, a production CLI or a live URL. The runner lists the ones it detected under `## Evidence a person runs` in your prompt. Report each such criterion as `PENDING` with the command shown, for a person to run.
 
