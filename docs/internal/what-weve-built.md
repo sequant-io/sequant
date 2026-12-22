@@ -1,4 +1,4 @@
-# What We've Built: Sequant v3.0.0
+# What We've Built: Sequant v3.0.1
 
 > **Quantize your development workflow** — Sequential AI phases with quality gates
 
